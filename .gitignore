@@ -1,0 +1,14 @@
+﻿__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+.env
+.streamlit/secrets.toml
+job_hunt_assistant/data/sample_resume.txt
+job_hunt_assistant/data/candidate_profile.*
+job_hunt_assistant/data/applications_log.csv
+job_hunt_assistant/data/report.md
+job_hunt_assistant/data/resume_agent_output.txt
+job_hunt_assistant/data/cover_letters/*
+!job_hunt_assistant/data/cover_letters/.gitkeep

@@ -1,0 +1,63 @@
+﻿# Requirements Traceability
+
+## Authority
+
+Educative's Build a Multi-Agent Job Search System with CrewAI and Python
+is the authoritative source specification.
+
+Engineering enhancements are additive and must not omit, weaken, or
+silently replace source requirements.
+
+## Course Requirements
+
+| ID | Requirement | Status |
+| --- | --- | --- |
+| C-001 | Retrieve authenticated USAJobs results by keyword and location | Planned |
+| C-002 | Use Google Gemini as the project LLM | Planned |
+| C-003 | Use LangChain ChatGoogleGenerativeAI | Planned |
+| C-004 | Implement the JD Analyst agent and task | Planned |
+| C-005 | Produce structured job-analysis and report output | Planned |
+| C-006 | Implement Resume/Cover Letter agent and required output markers | Planned |
+| C-007 | Implement Messaging agent with outreach under 150 words | Planned |
+| C-008 | Execute all three specialized agents through CrewAI | Planned |
+| C-009 | Accept dynamic job_data, resume_text, and user_bio | Planned |
+| C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Planned |
+| C-011 | Fetch top five jobs and support one or more selections | Planned |
+| C-012 | Persist resume-summary history and cover-letter artifacts | Planned |
+
+## Engineering Requirements
+
+| ID | Requirement | Status |
+| --- | --- | --- |
+| E-001 | Ground generated materials in supplied candidate facts | Planned |
+| E-002 | Pass meaningful validated context between workflow stages | Planned |
+| E-003 | Require human review before external use | Planned |
+| E-004 | Keep credentials outside version control | Foundation |
+| E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
+| E-006 | Separate untrusted data from trusted instructions | Planned |
+| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Planned |
+| E-008 | Provide downloadable generated materials | Planned |
+| E-009 | Retain multiple application-preparation records | Planned |
+| E-010 | Support user-provided candidate profile and resume | Planned |
+| E-011 | Provide reviewer-visible UI guidance and working results | Planned |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Planned |
+| E-013 | Keep ordinary tests independent of live external services | Planned |
+| E-014 | Never describe generated materials as submitted applications | Planned |
+| E-015 | Deploy the verified V1 web application | Planned |
+
+## Evidence Policy
+
+Documentation alone does not prove implementation.
+
+Completion requires appropriate evidence such as automated tests,
+mocked integration tests, live integration verification,
+reviewer-visible UI behavior, generated runtime artifacts, or
+deployment evidence.
+
+Mocked or simulated behavior must not be represented as live evidence.
+
+## Deferred Product Scope
+
+V1 excludes authentication, multi-user cloud persistence, automated
+application submission, automated message sending, mobile clients,
+billing, and commercial SaaS infrastructure.
