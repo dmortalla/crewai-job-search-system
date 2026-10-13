@@ -1,0 +1,35 @@
+[project]
+name = "job-hunt-assistant"
+version = "0.1.0"
+description = "Human-in-the-loop agentic job-search assistant"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "crewai>=1.15.27,<2",
+    "langchain-google-genai>=4.4.1,<5",
+    "requests>=2.34.2,<3",
+    "streamlit>=1.65.0,<2",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.1.1,<10", "ruff>=0.17.0,<0.18"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-config --strict-markers"

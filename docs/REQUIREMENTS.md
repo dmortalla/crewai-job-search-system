@@ -35,13 +35,13 @@ silently replace source requirements.
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | Planned |
-| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Planned |
+| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration tested; HTTP/network/response handling planned |
 | E-008 | Provide downloadable generated materials | Planned |
 | E-009 | Retain multiple application-preparation records | Planned |
 | E-010 | Support user-provided candidate profile and resume | Planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Planned |
-| E-013 | Keep ordinary tests independent of live external services | Planned |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 1 configuration/tooling verified; future modules pending |
+| E-013 | Keep ordinary tests independent of live external services | Story 1 configuration tests verified; future tests pending |
 | E-014 | Never describe generated materials as submitted applications | Planned |
 | E-015 | Deploy the verified V1 web application | Planned |
 
@@ -55,6 +55,13 @@ reviewer-visible UI behavior, generated runtime artifacts, or
 deployment evidence.
 
 Mocked or simulated behavior must not be represented as live evidence.
+
+Story 1 evidence: `tests/test_config.py` exercises synthetic environment values,
+missing/blank credentials, control-character rejection, safe error messages,
+redacted representations, and independent live-service validation. This is local
+unit-test evidence only; no USAJobs or Gemini service was called. Existing ignore
+rules remain intact. Runtime dependencies resolving together does not establish
+CrewAI/ChatGoogleGenerativeAI interoperability or course-workflow completion.
 
 ## Deferred Product Scope
 
