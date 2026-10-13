@@ -56,7 +56,8 @@ class USAJobsJob:
         location: Location display text.
         qualifications: Qualification summary, empty when absent.
         summary: Full job summary, empty when absent.
-        duties: Major duties, empty when absent.
+        duties: Major duties; string lists are joined with newlines in order.
+            Empty when absent or supplied as an empty list.
         requirements: Requirements, empty when absent.
     """
 
@@ -86,6 +87,18 @@ def _text(source: dict, key: str, *, required: bool = False) -> str:
     if not isinstance(value, str) or (required and not value.strip()):
         raise USAJobsSchemaError(f"USAJobs must supply a valid string for {key}.")
     return value
+
+
+def _duties(details: dict) -> str:
+    """Normalize only the evidenced string/string-list MajorDuties variants."""
+    value = details.get("MajorDuties", "")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "\n".join(value)
+    raise USAJobsSchemaError(
+        "USAJobs MajorDuties must be a string or an array containing only strings."
+    )
 
 
 def _parse(payload: object, limit: int) -> list[USAJobsJob]:
@@ -131,7 +144,7 @@ def _parse(payload: object, limit: int) -> list[USAJobsJob]:
                 location=_text(descriptor, "PositionLocationDisplay", required=True),
                 qualifications=_text(descriptor, "QualificationSummary"),
                 summary=_text(details, "JobSummary"),
-                duties=_text(details, "MajorDuties"),
+                duties=_duties(details),
                 requirements=_text(details, "Requirements"),
             )
         )

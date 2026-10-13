@@ -72,7 +72,14 @@ schema failures, empty pages, and credential-safe exception tracebacks.
 `tests/conftest.py` blocks real requests in ordinary tests. External announcement
 text is retained as data without interpretation; no LLM prompting is implemented.
 This does not prove prompt-injection resistance in future LLM consumers.
-Live integration evidence: none; live USAJobs verification remains pending.
+Live schema evidence (user-reported controlled verification after Story 2):
+the production parser failed on MajorDuties; a structural probe observed
+`list[str]` for that field. A duties-only corrective helper now joins string
+lists with newlines in order, retaining the existing `duties: str` contract.
+Offline regressions cover the observed one-item list, multiple items, empty
+lists, unchanged strings, malformed members, and strict unrelated text fields.
+Corrected live interoperability evidence remains pending an independent live
+rerun after the corrective commit; live USAJobs verification is not marked PASS.
 C-011 selection/UI behavior and all agent/orchestration requirements remain planned.
 
 ## Deferred Product Scope

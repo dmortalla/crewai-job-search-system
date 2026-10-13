@@ -346,3 +346,74 @@ def test_oversized_page_and_invalid_later_item_do_not_return_partial_results(htt
     response._content = json.dumps(payload).encode()
     with pytest.raises(USAJobsSchemaError, match="PositionTitle"):
         fetch_usajobs("analyst", configuration=CONFIG)
+
+
+@pytest.mark.parametrize(
+    "duties,expected",
+    [
+        ("  Synthetic string\nwith spacing  ", "  Synthetic string\nwith spacing  "),
+        (["Synthetic observed duty"], "Synthetic observed duty"),
+        (
+            ["First duty", "  Second duty  ", "Third duty"],
+            "First duty\n  Second duty  \nThird duty",
+        ),
+        ([], ""),
+    ],
+)
+def test_major_duties_observed_shape_and_deterministic_normalization(
+    http, duties, expected
+):
+    _, response = http
+    payload = copy.deepcopy(PAYLOAD)
+    details = payload["SearchResult"]["SearchResultItems"][0][
+        "MatchedObjectDescriptor"
+    ]["UserArea"]["Details"]
+    # Match the reported live structure; all content remains synthetic.
+    details["MajorDuties"] = duties
+    details["Evaluations"] = "Synthetic evaluations"
+    response._content = json.dumps(payload).encode()
+    job = fetch_usajobs("analyst", configuration=CONFIG)[0]
+    assert job.duties == expected
+    assert job.summary == "Synthetic summary"
+    assert job.requirements == "Synthetic requirements"
+
+
+@pytest.mark.parametrize(
+    "duties",
+    [
+        None,
+        {},
+        123,
+        ["Synthetic duty", None],
+        ["Synthetic duty", 123],
+        ["Synthetic duty", {"text": "synthetic-key-only"}],
+        [["Nested duty"]],
+    ],
+)
+def test_malformed_major_duties_remain_rejected_without_echoing_content(http, duties):
+    _, response = http
+    payload = copy.deepcopy(PAYLOAD)
+    payload["SearchResult"]["SearchResultItems"][0]["MatchedObjectDescriptor"][
+        "UserArea"
+    ]["Details"]["MajorDuties"] = duties
+    response._content = json.dumps(payload).encode()
+    with pytest.raises(USAJobsSchemaError, match="MajorDuties") as caught:
+        fetch_usajobs("analyst", configuration=CONFIG)
+    assert_safe(caught.value)
+    assert "Synthetic duty" not in str(caught.value)
+
+
+@pytest.mark.parametrize("field", ["JobSummary", "Requirements", "PositionTitle"])
+def test_duties_list_support_does_not_loosen_unrelated_text_fields(http, field):
+    _, response = http
+    payload = copy.deepcopy(PAYLOAD)
+    descriptor = payload["SearchResult"]["SearchResultItems"][0][
+        "MatchedObjectDescriptor"
+    ]
+    details = descriptor["UserArea"]["Details"]
+    details["MajorDuties"] = ["Synthetic observed duty"]
+    target = descriptor if field == "PositionTitle" else details
+    target[field] = ["Synthetic unrelated text"]
+    response._content = json.dumps(payload).encode()
+    with pytest.raises(USAJobsSchemaError, match=field):
+        fetch_usajobs("analyst", configuration=CONFIG)
