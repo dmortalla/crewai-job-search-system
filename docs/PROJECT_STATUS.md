@@ -6,7 +6,7 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 1: Python tooling and production configuration boundary.
+Story 2: Production-grade USAJobs retrieval boundary.
 
 ## Verified Complete
 
@@ -20,13 +20,14 @@ Story 1: Python tooling and production configuration boundary.
 - uv project metadata, lockfile, and CPython 3.12.14 virtual environment established.
 - Typed environment configuration and service-specific validation implemented.
 - Offline configuration tests and Ruff/pytest/compile quality gates verified.
+- USAJobs retrieval implemented and verified using mocked/offline integration tests.
 
 ## Implementation Status
 
 | Capability | Status |
 | --- | --- |
 | Configuration | Environment boundary implemented and unit-tested |
-| USAJobs integration | Not started |
+| USAJobs integration | Implemented; mocked/offline integration verified |
 | JD Analyst | Not started |
 | Resume/Cover Letter Agent | Not started |
 | Messaging Agent | Not started |
@@ -34,7 +35,7 @@ Story 1: Python tooling and production configuration boundary.
 | Persistence | Not started |
 | Streamlit UI | Not started |
 | Downloads and history | Not started |
-| Automated quality gates | Story 1 Ruff, pytest, and compileall verified locally |
+| Automated quality gates | Stories 1-2 Ruff, pytest, and compileall verified locally |
 | Live USAJobs verification | Not started |
 | Live Gemini verification | Not started |
 | Deployment | Not started |
@@ -47,6 +48,11 @@ Story 1 started from clean `main` at
 `42f342d082f876fd6bd3d63d1684b87397992c84`
 (`chore: establish job search system architecture`). The verified Story 1 result
 is committed locally as `feat: add production configuration foundation`.
+
+Story 2 began on clean `main` at
+`038acb1e946e9accfb5ec6e03b292e9c4565c260`; accepted Story 1 configuration,
+dependencies, lockfile, runtime, and tests remain unchanged. The verified Story 2
+result is committed locally as `feat: add secure usajobs integration`.
 
 ## Story 1 Tooling Evidence
 
@@ -98,8 +104,72 @@ The initial safe-fix check reported import ordering and test line-length issues;
 Ruff safe fixes and formatting repaired them, then the complete gate sequence
 passed without relaxing tests or lint rules.
 
+## Story 2 Contract and Implementation Evidence
+
+Authoritative documentation checked on 2026-10-13:
+[USAJobs authentication](https://developer.usajobs.gov/guides/authentication),
+[search tutorial](https://developer.usajobs.gov/tutorials/search-jobs), and
+[search API reference](https://developer.usajobs.gov/api-reference/get-api-search).
+The search endpoint is `https://data.usajobs.gov/api/search`. Headers are `Host:
+data.usajobs.gov`, `User-Agent` (the email used to request the key), and
+`Authorization-Key`. `ResultsPerPage` supports up to 500. `Fields=Full` requests
+detailed announcements. Remote searches use `RemoteIndicator=True`; other
+locations use `LocationName`. The documented response wraps announcements in
+`SearchResult.SearchResultItems`, each with a `MatchedObjectDescriptor`.
+
+`fetch_usajobs(keyword, location="remote", results_per_page=5, *,
+configuration=None)` returns a list of immutable `USAJobsJob` records in API
+order, including control number, title, position URL, agency, display location,
+qualifications, summary, duties, and requirements. Unknown fields are discarded;
+optional text defaults to empty strings only when absent, not when malformed.
+Required fields, envelope, consumed nested structures, and page/total counts
+are validated. Invalid later records fail the whole page; no partial results
+or fabricated live fallback is returned. A valid empty page returns `[]`.
+
+Keywords/locations require non-blank strings and collapse whitespace. Remote
+matching is case-insensitive. Page size must be an integer from 1 to 500;
+booleans, strings, and floats are rejected. The accepted configuration loader
+and `validate_usajobs()` provide credential validation. An optional caller-owned
+Configuration supports future session-scoped live callers without Streamlit
+coupling or session-state access. This function always performs a live operation
+when called; future deterministic demo selection must bypass it.
+
+One requests Session is opened and closed per call. Connection timeout is 5s;
+read inactivity timeout is 20s. These are requests socket timeouts, not a total
+wall-clock deadline. Redirects are disabled, TLS verification stays enabled,
+and implicit environment proxy/netrc overrides are disabled (`trust_env=False`).
+No retries are performed. Environments requiring a proxy or custom CA need a
+separately reviewed explicit transport policy in a later story.
+
+Input, configuration, timeout, transport, non-2xx HTTP, JSON decoding, and schema
+errors remain distinguishable and actionable. Authentication statuses suggest
+checking access; HTTP 429 suggests waiting. Errors never echo caller values,
+credentials, response bodies, or job content. Raw transport/decoding exceptions
+can embed headers or response bodies, so they are deliberately discarded;
+value-free diagnostic exceptions are chained outside the raw exception handler.
+Offline tests inspect rendered chained tracebacks for synthetic credential leaks.
+Debug tools that capture local variables and callers serializing/logging credential
+objects remain outside this guarantee.
+
+All returned announcement fields are EXTERNAL UNTRUSTED DATA, including URLs.
+They are never evaluated, promoted into instructions, or visited. Future prompt
+and UI consumers must maintain that separation and safely handle external text
+and links. This story implements no LLM prompts or UI.
+
+Evidence classification: local implementation plus mocked/offline integration;
+no live USAJobs search, live credentials, or deployment verification. Ordinary
+pytest blocks real requests at Session.request. Tests cover success, metadata,
+normalization, bounds, missing credentials, material failures, safe tracebacks,
+empty results, optional fields, cleanup, oversized pages, and malformed later items.
+
+Final quality gates: `uv run ruff check .` reported `All checks passed!`;
+`uv run pytest` reported `86 passed in 0.15s` (27 accepted configuration tests
+plus 59 USAJobs tests); and `uv run python -m compileall job_hunt_assistant tests`
+exited 0. An initial E501 string-length diagnostic was repaired by splitting the
+literal without changing behavior; the complete gate sequence subsequently passed.
+
 ## Next Milestone
 
-Subsequent stories may implement external integrations and the source-defined
-agent workflow. Story 2 has not been started. CrewAI and LangChain integration
+Subsequent stories may implement the source-defined agent workflow.
+Story 3 has not been started. CrewAI and LangChain integration
 compatibility remains a later implementation decision requiring runtime evidence.

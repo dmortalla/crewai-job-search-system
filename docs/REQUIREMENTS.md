@@ -12,7 +12,7 @@ silently replace source requirements.
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| C-001 | Retrieve authenticated USAJobs results by keyword and location | Planned |
+| C-001 | Retrieve authenticated USAJobs results by keyword and location | Implemented; mocked/offline integration verified; live verification pending |
 | C-002 | Use Google Gemini as the project LLM | Planned |
 | C-003 | Use LangChain ChatGoogleGenerativeAI | Planned |
 | C-004 | Implement the JD Analyst agent and task | Planned |
@@ -34,14 +34,14 @@ silently replace source requirements.
 | E-003 | Require human review before external use | Planned |
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
-| E-006 | Separate untrusted data from trusted instructions | Planned |
-| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration tested; HTTP/network/response handling planned |
+| E-006 | Separate untrusted data from trusted instructions | USAJobs data boundary documented/tested; LLM prompt separation pending |
+| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration and USAJobs boundary tested offline; other services pending |
 | E-008 | Provide downloadable generated materials | Planned |
 | E-009 | Retain multiple application-preparation records | Planned |
 | E-010 | Support user-provided candidate profile and resume | Planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 1 configuration/tooling verified; future modules pending |
-| E-013 | Keep ordinary tests independent of live external services | Story 1 configuration tests verified; future tests pending |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-2 verified; future modules pending |
+| E-013 | Keep ordinary tests independent of live external services | Stories 1-2 verified with HTTP guard; future tests pending |
 | E-014 | Never describe generated materials as submitted applications | Planned |
 | E-015 | Deploy the verified V1 web application | Planned |
 
@@ -62,6 +62,18 @@ redacted representations, and independent live-service validation. This is local
 unit-test evidence only; no USAJobs or Gemini service was called. Existing ignore
 rules remain intact. Runtime dependencies resolving together does not establish
 CrewAI/ChatGoogleGenerativeAI interoperability or course-workflow completion.
+
+Story 2 implementation evidence: `utils/usajobs_api.py` implements authenticated
+`fetch_usajobs(keyword, location="remote", results_per_page=5)` with typed job
+records, normalized input, explicit timeouts, and safe failure categories.
+Mocked/offline integration evidence: `tests/test_usajobs_api.py` verifies request
+metadata, parsed records, input/configuration failures, timeout/network/HTTP/JSON/
+schema failures, empty pages, and credential-safe exception tracebacks.
+`tests/conftest.py` blocks real requests in ordinary tests. External announcement
+text is retained as data without interpretation; no LLM prompting is implemented.
+This does not prove prompt-injection resistance in future LLM consumers.
+Live integration evidence: none; live USAJobs verification remains pending.
+C-011 selection/UI behavior and all agent/orchestration requirements remain planned.
 
 ## Deferred Product Scope
 
