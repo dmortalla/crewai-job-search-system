@@ -12,11 +12,11 @@ silently replace source requirements.
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| C-001 | Retrieve authenticated USAJobs results by keyword and location | Implemented; mocked/offline integration verified; live verification pending |
-| C-002 | Use Google Gemini as the project LLM | Planned |
-| C-003 | Use LangChain ChatGoogleGenerativeAI | Planned |
-| C-004 | Implement the JD Analyst agent and task | Planned |
-| C-005 | Produce structured job-analysis and report output | Planned |
+| C-001 | Retrieve authenticated USAJobs results by keyword and location | Implemented; offline verified; controlled live success supplied in Story 3 acceptance |
+| C-002 | Use Google Gemini as the project LLM | JD Analyst integrated and tested offline; live Gemini verification pending |
+| C-003 | Use LangChain ChatGoogleGenerativeAI | Direct integration via CrewAI adapter verified offline |
+| C-004 | Implement the JD Analyst agent and task | Implemented; real Agent/Task construction and fake-model execution verified |
+| C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live report and persistence pending |
 | C-006 | Implement Resume/Cover Letter agent and required output markers | Planned |
 | C-007 | Implement Messaging agent with outreach under 150 words | Planned |
 | C-008 | Execute all three specialized agents through CrewAI | Planned |
@@ -34,14 +34,14 @@ silently replace source requirements.
 | E-003 | Require human review before external use | Planned |
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
-| E-006 | Separate untrusted data from trusted instructions | USAJobs data boundary documented/tested; LLM prompt separation pending |
-| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration and USAJobs boundary tested offline; other services pending |
+| E-006 | Separate untrusted data from trusted instructions | USAJobs boundary and JD prompt/task containment tested deterministically; live LLM robustness unverified |
+| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini initialization/invocation boundaries tested offline |
 | E-008 | Provide downloadable generated materials | Planned |
 | E-009 | Retain multiple application-preparation records | Planned |
 | E-010 | Support user-provided candidate profile and resume | Planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-2 verified; future modules pending |
-| E-013 | Keep ordinary tests independent of live external services | Stories 1-2 verified with HTTP guard; future tests pending |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-3 verified; future modules pending |
+| E-013 | Keep ordinary tests independent of live external services | Stories 1-3 tested with fake boundaries and external-network guards |
 | E-014 | Never describe generated materials as submitted applications | Planned |
 | E-015 | Deploy the verified V1 web application | Planned |
 
@@ -78,9 +78,26 @@ the production parser failed on MajorDuties; a structural probe observed
 lists with newlines in order, retaining the existing `duties: str` contract.
 Offline regressions cover the observed one-item list, multiple items, empty
 lists, unchanged strings, malformed members, and strict unrelated text fields.
-Corrected live interoperability evidence remains pending an independent live
-rerun after the corrective commit; live USAJobs verification is not marked PASS.
-C-011 selection/UI behavior and all agent/orchestration requirements remain planned.
+Corrected live interoperability was pending at the corrective commit. Story 3's
+accepted baseline now supplies controlled live success: the production authenticated
+fetch returned a real job with MajorDuties correctly normalized to `duties: str`.
+That evidence is user-supplied; Codex did not repeat the live call.
+C-011 selection/UI behavior and remaining agent/orchestration requirements remain planned.
+
+Story 3 implementation evidence: `agents/jd_analyst.py` creates a real CrewAI
+Agent and Task; `utils/gemini.py` directly invokes ChatGoogleGenerativeAI through
+the current CrewAI BaseLLM interface. Job data is delimited JSON, with template
+and markup characters escaped, separate from analysis-only trusted instructions.
+Six Markdown sections and a deterministic structural guardrail establish the
+report contract; absent facts must be labeled 'Not specified', with no candidate
+claims. No tools, URL-following, delegation, or artifact writes are granted.
+`tests/test_jd_analyst.py` proves real construction and Task execution using a fake
+model, plus real LangChain invocation using a fake Google SDK. It covers injection-
+like content, framework interpolation, authority limits, credential validation,
+safe representations/errors, unsupported outputs, and report structure. These
+tests establish deterministic containment and interoperability, not semantic
+grounding, prompt-injection immunity, or live Gemini success. Gemini verification,
+real generated report quality, report persistence, and remaining agents are pending.
 
 ## Deferred Product Scope
 

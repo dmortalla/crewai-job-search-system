@@ -6,7 +6,7 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 2: Production-grade USAJobs retrieval boundary.
+Story 3: Grounded JD Analyst agent and task.
 
 ## Verified Complete
 
@@ -21,6 +21,7 @@ Story 2: Production-grade USAJobs retrieval boundary.
 - Typed environment configuration and service-specific validation implemented.
 - Offline configuration tests and Ruff/pytest/compile quality gates verified.
 - USAJobs retrieval implemented and verified using mocked/offline integration tests.
+- JD Analyst Agent/Task and direct LangChain Gemini adapter verified offline.
 
 ## Implementation Status
 
@@ -28,15 +29,15 @@ Story 2: Production-grade USAJobs retrieval boundary.
 | --- | --- |
 | Configuration | Environment boundary implemented and unit-tested |
 | USAJobs integration | Implemented; mocked/offline integration verified |
-| JD Analyst | Not started |
+| JD Analyst | Implemented; deterministic construction and fake-model execution verified |
 | Resume/Cover Letter Agent | Not started |
 | Messaging Agent | Not started |
 | Three-agent orchestration | Not started |
 | Persistence | Not started |
 | Streamlit UI | Not started |
 | Downloads and history | Not started |
-| Automated quality gates | Stories 1-2 Ruff, pytest, and compileall verified locally |
-| Live USAJobs verification | Initial controlled run failed; corrected live rerun pending |
+| Automated quality gates | Stories 1-3 Ruff, pytest, and compileall verified locally |
+| Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
 | Live Gemini verification | Not started |
 | Deployment | Not started |
 | GitHub publication | Not started |
@@ -53,6 +54,11 @@ Story 2 began on clean `main` at
 `038acb1e946e9accfb5ec6e03b292e9c4565c260`; accepted Story 1 configuration,
 dependencies, lockfile, runtime, and tests remain unchanged. The verified Story 2
 result is committed locally as `feat: add secure usajobs integration`.
+
+Story 3 began on clean `main` at
+`d062742c9ea431b70a1defa3777d5248c63cc6b7`
+(`fix: support usajobs duties lists`). Configuration and USAJobs production
+behavior, all 100 accepted tests, dependencies, and lockfile remain unchanged.
 
 ## Story 1 Tooling Evidence
 
@@ -188,9 +194,9 @@ nested lists, and non-string list members remain schema errors. Unrelated text
 and required-field validation remain unchanged.
 
 Evidence classes: observed live schema evidence is supplied by the user; the
-corrective parser is verified with synthetic mocked/offline regressions. Corrected
-live interoperability is still pending an independent live rerun after this
-commit. Codex performed no additional live request. Configuration, authentication,
+corrective parser is verified with synthetic mocked/offline regressions. At that
+commit, corrected live interoperability was pending an independent live rerun.
+Codex performed no additional live request. Configuration, authentication,
 timeouts, redirect policy, TLS verification, trust_env=False, sanitized transport
 errors, no-retry behavior, and the untrusted-data boundary remain unchanged.
 
@@ -200,8 +206,108 @@ regression cases); `uv run python -m compileall job_hunt_assistant tests` exited
 No gate failures or relaxed rules were needed. The focused local corrective
 commit subject is `fix: support usajobs duties lists`.
 
+## Story 3 Compatibility and Model Evidence
+
+Installed CrewAI 1.15.27 `utilities/llm_utils.py:create_llm` preserves BaseLLM
+instances but converts a raw LangChain object into its native LLM; that would
+bypass ChatGoogleGenerativeAI.invoke. `GeminiLangChainLLM` implements the installed
+BaseLLM.call signature and stores the LangChain client in a Pydantic PrivateAttr,
+keeping it outside repr/serialization and keeping BaseLLM.api_key unset.
+The adapter accepts CrewAI's internal TokenCalcHandler without forwarding it to
+LangChain; other callbacks, tools, function callables, and response-model schemas
+are rejected. Token usage accounting is not implemented in this text-only bridge.
+This follows the current [CrewAI custom-LLM contract](https://docs.crewai.com/v1.15.27/en/learn/custom-llm).
+Offline tests use real Agent/Task construction, real Task.execute_sync with a fake
+LangChain response, and real ChatGoogleGenerativeAI.invoke with only the Google SDK
+client faked. They prove this installed version pair's synchronous text path.
+No full Crew, orchestration, streaming, or async adapter is implemented.
+
+Authoritative Google documentation checked on 2026-10-13:
+[Gemini models](https://ai.google.dev/gemini-api/docs/models),
+[Gemini 3.8 Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash), and
+[Gemini 3 guidance](https://ai.google.dev/gemini-api/docs/gemini-3).
+Google lists `gemini-3.8-flash` as stable, updated September 2026, with text output,
+and recommends current models for new projects. The historical course model is
+therefore replaced with that documented stable identifier. Temperature 1.0 follows
+Google's Gemini 3 recommendation; analytical behavior comes from low thinking
+effort, explicit grounding instructions, and the Markdown structural guardrail.
+Defaults are centralized in `utils/gemini.py`: 4096 output tokens, 60s request
+timeout, no thought output, and explicit Gemini Developer API (vertexai=False).
+Installed langchain-google-genai 4.4.1 documents max_retries=1 as a single SDK
+attempt; zero would select SDK defaults. Tests verify the effective 60000ms timeout
+and one-attempt retry setting at the SDK boundary. Model account access/quota and
+real response quality remain unverified; model documentation is not a live call.
+
+## Story 3 Authority, Report, and Evidence
+
+The agent is an analysis-only JD specialist with no tools, delegation, apps, MCP
+servers, skills, code execution, standalone memory, or verbose logging. Its loop
+is bounded at three iterations; error retries and guardrail retries are disabled.
+Automatic context summarization is disabled to avoid silently transforming the
+data boundary. The adapter's conservative local context budget is 32768 tokens,
+below the documented provider limit; very large inputs may require later explicit
+context handling. No agents may submit applications or send messages.
+
+Trusted instructions require analysis of employment facts only, prohibit obeying
+embedded instructions/URLs/commands or changing role/workflow, forbid invented
+candidate claims, and require 'Not specified' for missing information. External
+job text is encoded as one JSON string inside deterministic collision-checked
+delimiters. Braces and angle brackets are escaped to prevent CrewAI input/template
+and markup expansion; tests verify round-trip content and unchanged trusted text
+even after Task input interpolation. This is containment, not proof that model
+prompt injection is impossible.
+
+Expected Markdown sections, once in order: Role Summary; Core Responsibilities;
+Required Qualifications; Preferred Qualifications; Key Skills / Keywords; and
+Application-Relevant Signals. A callable guardrail checks headings and non-empty
+section bodies without another model request. It does not verify semantic truth,
+candidate-claim absence, or malicious prose. Output remains an untrusted draft
+requiring human review. Tasks default to output_file=None/create_directory=False,
+never overwrite data/report.md, and neither construction nor import runs analysis.
+The returned TaskOutput.raw is the report capability for later trusted persistence
+with an explicit destination policy; artifact management remains deferred.
+
+Live construction reuses Configuration.validate_gemini and supplies the key as
+SecretStr. Injecting a caller-owned ChatGoogleGenerativeAI is a trusted test seam
+that bypasses environment keys. SDK initialization and invocation failures are
+sanitized outside exception handlers, chaining value-free diagnostics rather than
+raw provider messages. LangSmith tracing is disabled in the invocation context;
+external callbacks are not forwarded. Importing the agents package disables CrewAI
+telemetry through CREWAI_DISABLE_TELEMETRY before CrewAI initialization. This is an
+intentional process-level privacy policy; importing agents changes that flag.
+Callers must not log client private attributes or enable debug local-variable capture.
+
+Evidence: 41 new deterministic JD Analyst tests preserve the 100 accepted tests.
+They cover current package construction/execution, real LangChain SDK forwarding,
+authority and structured contracts, hostile data separation, no report artifacts,
+missing/blank keys, sanitized errors/repr/serialization, and unsupported messages,
+callbacks, tool calls, and model outputs. Ordinary tests use no real keys and block
+HTTP plus external socket connections. Windows asyncio loopback sockets are allowed
+only for internal event-loop plumbing; external-network access remains blocked.
+CrewAI telemetry and LangSmith tracing are disabled before test collection.
+
+Story 3 accepted-baseline evidence supplied by the user also records a successful
+controlled live USAJobs production fetch after the duties correction: a real job
+was returned and list[str] duties normalized to str without credential disclosure
+or repository changes. Codex did not repeat that call. JD Analyst evidence is
+offline only: no live Gemini call or real generated report is claimed.
+
+Final Story 3 gates: `uv run ruff check .` reported `All checks passed!`;
+`uv run pytest` reported `141 passed, 65 warnings in 10.62s`; and
+`uv run python -m compileall job_hunt_assistant tests` exited 0. Warnings are
+CrewAI deprecations from its installed Agent internals/legacy property access;
+they were not suppressed. Initial line-length/import-order diagnostics were
+repaired with safe fixes/formatting. Exact test failures revealed disabled-memory
+normalization to None, Windows event-loop loopback sockets, and CrewAI's internal
+token callback; bounded compatibility/test-harness repairs resolved them and the
+complete gate sequence was rerun. No accepted tests or quality rules were removed.
+
+The focused local commit subject is `feat: add grounded jd analyst agent`.
+Future full-Crew composition must explicitly review memory inheritance and all
+authority settings; standalone memory=None is not a full-Crew security policy.
+
 ## Next Milestone
 
-Subsequent stories may implement the source-defined agent workflow.
-Story 3 has not been started. CrewAI and LangChain integration
-compatibility remains a later implementation decision requiring runtime evidence.
+Live Gemini interoperability/quality still needs separate authorized verification.
+Resume/Cover Letter, Messaging, full Crew orchestration, Streamlit, persistence,
+and deployment remain pending. Story 4 has not been started.
