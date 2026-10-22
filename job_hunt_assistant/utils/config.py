@@ -29,20 +29,33 @@ class Configuration:
         gemini_api_key: Gemini API credential from GEMINI_API_KEY.
         usajobs_api_key: USAJobs API credential from USAJOBS_API_KEY.
         usajobs_user_agent: Identifying metadata from USAJOBS_USER_AGENT.
+        gemini_auth_mode: Explicit api_key (default) or adc authentication mode.
+        google_cloud_project: Explicit Vertex project from GOOGLE_CLOUD_PROJECT.
+        google_cloud_location: Explicit Vertex location from GOOGLE_CLOUD_LOCATION.
     """
 
     gemini_api_key: str | None = field(default=None, repr=False)
     usajobs_api_key: str | None = field(default=None, repr=False)
     usajobs_user_agent: str | None = field(default=None, repr=False)
+    gemini_auth_mode: str = field(default="api_key", repr=False)
+    google_cloud_project: str | None = field(default=None, repr=False)
+    google_cloud_location: str | None = field(default=None, repr=False)
 
     def validate_gemini(self) -> None:
-        """Require a usable Gemini credential before a live model call.
+        """Validate the explicitly selected Gemini authentication configuration.
 
         Raises:
-            ConfigurationError: The credential is missing, blank, or contains
-                control characters. Messages contain only the variable name.
+            ConfigurationError: Auth mode is invalid or required values are
+                missing, blank, or contain control characters. ADC mode checks
+                project/location only; credential discovery belongs to the SDK.
         """
-        _required(self.gemini_api_key, "GEMINI_API_KEY")
+        if self.gemini_auth_mode not in ("api_key", "adc"):
+            raise ConfigurationError("Set GEMINI_AUTH_MODE to api_key or adc.")
+        if self.gemini_auth_mode == "api_key":
+            _required(self.gemini_api_key, "GEMINI_API_KEY")
+        else:
+            _required(self.google_cloud_project, "GOOGLE_CLOUD_PROJECT")
+            _required(self.google_cloud_location, "GOOGLE_CLOUD_LOCATION")
 
     def validate_usajobs(self) -> None:
         """Require credentials and identifying metadata before a live request.
@@ -71,4 +84,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> Configuration:
         gemini_api_key=source.get("GEMINI_API_KEY"),
         usajobs_api_key=source.get("USAJOBS_API_KEY"),
         usajobs_user_agent=source.get("USAJOBS_USER_AGENT"),
+        gemini_auth_mode=source.get("GEMINI_AUTH_MODE", "api_key"),
+        google_cloud_project=source.get("GOOGLE_CLOUD_PROJECT"),
+        google_cloud_location=source.get("GOOGLE_CLOUD_LOCATION"),
     )

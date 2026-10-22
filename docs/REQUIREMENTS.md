@@ -44,6 +44,7 @@ silently replace source requirements.
 | E-013 | Keep ordinary tests independent of live external services | Stories 1-3 tested with fake boundaries and external-network guards |
 | E-014 | Never describe generated materials as submitted applications | Planned |
 | E-015 | Deploy the verified V1 web application | Planned |
+| E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
 
 ## Evidence Policy
 
@@ -98,6 +99,19 @@ safe representations/errors, unsupported outputs, and report structure. These
 tests establish deterministic containment and interoperability, not semantic
 grounding, prompt-injection immunity, or live Gemini success. Gemini verification,
 real generated report quality, report persistence, and remaining agents are pending.
+
+E-016 is an additive engineering enhancement, not a replacement course requirement.
+`GEMINI_AUTH_MODE` accepts exactly `api_key` (default when absent) or `adc`.
+API-key mode requires `GEMINI_API_KEY` and uses the Gemini Developer API. ADC mode
+requires explicit `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`; LangChain's
+Vertex mode delegates credential discovery/refresh to the Google SDK, with no
+application credential-file parsing or token injection. Neither incidental ADC
+nor API-key environment state silently selects the auth mode. Model, task/report,
+human-review, and untrusted-job authority boundaries remain unchanged.
+Offline evidence covers both real LangChain construction paths with a fake SDK,
+invalid/missing configuration, SDK auth precedence, and sanitized auth failures.
+Human-supplied ADC/project/API readiness is separate from live inference evidence;
+successful live Gemini inference remains pending independent post-commit acceptance.
 
 ## Deferred Product Scope
 

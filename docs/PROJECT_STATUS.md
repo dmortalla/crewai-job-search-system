@@ -15,7 +15,7 @@ Story 3: Grounded JD Analyst agent and task.
 - Secret and private-data Git guardrails established.
 - V1 architecture and authority boundaries established.
 - 12 Educative course requirements traced.
-- 15 additive engineering requirements traced.
+- 16 additive engineering requirements traced, including ADC/Vertex enhancement E-016.
 - Reviewer-visible evidence requirement established.
 - uv project metadata, lockfile, and CPython 3.12.14 virtual environment established.
 - Typed environment configuration and service-specific validation implemented.
@@ -228,8 +228,9 @@ Authoritative Google documentation checked on 2026-10-13:
 [Gemini 3 guidance](https://ai.google.dev/gemini-api/docs/gemini-3).
 Google lists `gemini-3.8-flash` as stable, updated September 2026, with text output,
 and recommends current models for new projects. The historical course model is
-therefore replaced with that documented stable identifier. Temperature 1.0 follows
-Google's Gemini 3 recommendation; analytical behavior comes from low thinking
+therefore replaced with that documented stable identifier. Explicit temperature
+and deprecated sampling parameters are omitted in the accepted Gemini 3.8 baseline;
+analytical behavior comes from low thinking
 effort, explicit grounding instructions, and the Markdown structural guardrail.
 Defaults are centralized in `utils/gemini.py`: 4096 output tokens, 60s request
 timeout, no thought output, and explicit Gemini Developer API (vertexai=False).
@@ -267,7 +268,7 @@ never overwrite data/report.md, and neither construction nor import runs analysi
 The returned TaskOutput.raw is the report capability for later trusted persistence
 with an explicit destination policy; artifact management remains deferred.
 
-Live construction reuses Configuration.validate_gemini and supplies the key as
+API-key construction reuses Configuration.validate_gemini and supplies the key as
 SecretStr. Injecting a caller-owned ChatGoogleGenerativeAI is a trusted test seam
 that bypasses environment keys. SDK initialization and invocation failures are
 sanitized outside exception handlers, chaining value-free diagnostics rather than
@@ -305,6 +306,86 @@ complete gate sequence was rerun. No accepted tests or quality rules were remove
 The focused local commit subject is `feat: add grounded jd analyst agent`.
 Future full-Crew composition must explicitly review memory inheritance and all
 authority settings; standalone memory=None is not a full-Crew security policy.
+
+## Story 3 ADC / Vertex Authentication Enhancement
+
+Started on clean `main` at `94036463f701627e5b417e0fb55314f357dfc375`
+(`feat: add grounded jd analyst agent`), with the accepted 141-test baseline.
+This additive authentication enhancement preserves the Gemini API-key course path,
+model `gemini-3.8-flash`, JD analysis behavior, and all USAJobs behavior.
+No temperature or deprecated sampling parameter has been reintroduced.
+
+Configuration contract (values are explicit and case-sensitive):
+
+| Variable | Contract |
+| --- | --- |
+| GEMINI_AUTH_MODE | `api_key` or `adc`; absent defaults to `api_key`, blank/unknown values are errors |
+| GEMINI_API_KEY | Required only in `api_key` mode; passed as SecretStr with vertexai=False |
+| GOOGLE_CLOUD_PROJECT | Required explicitly in `adc` mode; no ADC-derived or gcloud-active project fallback |
+| GOOGLE_CLOUD_LOCATION | Required explicitly in `adc` mode; no guessed application default |
+
+Set `GOOGLE_CLOUD_LOCATION=global` explicitly to select the Vertex global endpoint,
+or supply a supported region after verifying model/location availability. Global
+is an endpoint choice, not a data-residency guarantee. The example environment
+file contains blank project/location placeholders, not a real project or credential.
+There is no automatic .env loading; export the selected values into the process
+environment or pass the accepted configuration snapshot to the agent factory.
+
+Installed ChatGoogleGenerativeAI 4.4.1 `validate_environment` supports native ADC
+via `Client(vertexai=True, project=..., location=..., credentials=None)`.
+ADC mode explicitly supplies api_key=None to prevent LangChain's environment-key
+default factory, as well as project/location and credentials=None. Installed
+google-genai 2.30.1 `_api_client.py` gives explicit Vertex project/location priority
+over incidental environment API keys and discovers ADC lazily when authenticating
+a request. Offline tests exercise that precedence using the real SDK constructor,
+without discovery, refresh, token acquisition, or inference. The application does
+not manually read ADC JSON, call google.auth.default, or obtain/inject access tokens.
+API-key mode still explicitly selects vertexai=False even if the machine selects
+Vertex by environment. There is no automatic fallback between authentication modes.
+
+Reference evidence checked on 2026-10-21:
+[LangChain Google integration reference](https://reference.langchain.com/python/langchain-google-genai/chat_models/ChatGoogleGenerativeAI),
+[Google ADC behavior](https://docs.cloud.google.com/docs/authentication/application-default-credentials),
+and [Vertex locations/endpoints](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations),
+plus the installed LangChain/Google SDK source. Config validation stays at the
+existing boundary, requires mode-specific values, and emits value-free errors.
+GoogleAuthError (including discovery/refresh errors) is sanitized at construction
+and invocation boundaries with safe chained diagnostics. Credential objects remain
+inside the SDK rather than application configuration or public BaseLLM state.
+Existing repr/serialization protections, tracing policy, authority restrictions,
+report guardrail, and human-review requirements are preserved.
+
+Evidence classes:
+
+- Human-supplied environment readiness: Python 3.12.14, CrewAI 1.15.27,
+  langchain-google-genai 4.4.1; Google Cloud CLI 589.0.0 installed; local ADC
+  established and able to obtain an access token; project selected; Vertex AI API
+  enabled. Compute Engine API remains disabled and is not required. These checks
+  were supplied by the human and were not repeated by Codex.
+- Deterministic/offline evidence: real CrewAI and LangChain constructors with
+  external SDK fakes, plus real SDK auth-selection construction without discovery.
+  Tests cover existing API-key behavior, explicit ADC without a key, mode validation,
+  required project/location, conflicting environment state, repr/serialization,
+  value-free chained auth errors, unchanged USAJobs validation, and absent explicit
+  temperature. Existing JD task/construction/execution tests remain in the suite.
+- Live Gemini inference: not performed or claimed. Independent post-commit
+  acceptance must verify model/location availability, project IAM/quota/billing,
+  and actual report output. ADC token readiness alone does not prove inference.
+
+No organization-policy changes, service-account keys, unrelated API enablement,
+machine-level gcloud changes, dependency/lock changes, or Story 4 work are included.
+
+Final enhancement gates: `uv run ruff check .` reported `All checks passed!`;
+`uv run pytest` reported `164 passed, 77 warnings in 11.16s` (141 accepted tests
+plus 23 auth tests); `uv run python -m compileall -q job_hunt_assistant tests`
+exited 0. The 12 additional warning occurrences are the same known CrewAI
+deprecations from four added real-Agent constructions, not new warning categories.
+An initial new-test assertion incorrectly used Pydantic model_fields_set to detect
+explicit temperature. Installed LangChain mutates that set during validation;
+the repaired test records actual constructor keyword names and also checks the
+effective temperature is None. Focused tests passed and the complete formal gate
+sequence then passed without removing accepted tests or relaxing quality rules.
+The focused local commit subject is `feat: add adc vertex authentication`.
 
 ## Next Milestone
 

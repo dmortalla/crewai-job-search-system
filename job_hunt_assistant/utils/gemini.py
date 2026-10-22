@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 from crewai import BaseLLM
 from crewai.utilities.token_counter_callback import TokenCalcHandler
+from google.auth.exceptions import GoogleAuthError
 from google.genai.errors import APIError
 from langchain_core.messages import AIMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -51,13 +52,11 @@ class GeminiLangChainLLM(BaseLLM):
                 environment credential loading for deterministic tests.
 
         Raises:
-            ConfigurationError: Live construction lacks a usable Gemini key.
+            ConfigurationError: Selected authentication configuration is invalid.
             GeminiBoundaryError: Client initialization fails safely.
             ValueError: Injection is not ChatGoogleGenerativeAI.
         """
-        super().__init__(
-            model=GEMINI_MODEL, provider="gemini"
-        )
+        super().__init__(model=GEMINI_MODEL, provider="gemini")
         if chat_model is not None:
             if not isinstance(chat_model, ChatGoogleGenerativeAI):
                 raise ValueError("Inject a ChatGoogleGenerativeAI model.")
@@ -65,12 +64,27 @@ class GeminiLangChainLLM(BaseLLM):
             return
         config = load_config() if configuration is None else configuration
         config.validate_gemini()
+        if config.gemini_auth_mode == "adc":
+            # Explicit None prevents LangChain's environment API-key factory.
+            # The SDK prioritizes explicit project/location over incidental keys
+            # and discovers ADC natively. No credentials enter app configuration.
+            authentication = {
+                "vertexai": True,
+                "api_key": None,
+                "credentials": None,
+                "project": config.google_cloud_project,
+                "location": config.google_cloud_location,
+            }
+        else:
+            authentication = {
+                "vertexai": False,
+                "api_key": SecretStr(config.gemini_api_key),
+            }
         failed = False
         try:
             self._chat_model = ChatGoogleGenerativeAI(
                 model=GEMINI_MODEL,
-                api_key=SecretStr(config.gemini_api_key),
-                vertexai=False,
+                **authentication,
                 reasoning_effort="low",
                 include_thoughts=False,
                 max_output_tokens=GEMINI_MAX_OUTPUT_TOKENS,
@@ -78,12 +92,12 @@ class GeminiLangChainLLM(BaseLLM):
                 max_retries=1,
                 callbacks=[],
             )
-        except (ValueError, APIError, httpx.HTTPError):
+        except (ValueError, APIError, httpx.HTTPError, GoogleAuthError):
             failed = True
         if failed:
             raise GeminiBoundaryError(
-                "Gemini initialization failed; check configuration "
-                "and SDK compatibility."
+                "Gemini initialization failed; check authentication configuration, "
+                "ADC setup if selected, and SDK compatibility."
             ) from GeminiBoundaryError(
                 "Sanitized Gemini client initialization failure."
             )
@@ -156,11 +170,17 @@ class GeminiLangChainLLM(BaseLLM):
         try:
             with tracing_context(enabled=False):
                 result = self._chat_model.invoke(prepared, config={"callbacks": []})
-        except (GoogleGenerativeAIError, APIError, httpx.HTTPError, ValueError):
+        except (
+            GoogleGenerativeAIError,
+            APIError,
+            httpx.HTTPError,
+            ValueError,
+            GoogleAuthError,
+        ):
             failed = True
         if failed:
             raise GeminiBoundaryError(
-                "Gemini analysis failed; check API access, quota, "
+                "Gemini analysis failed; check authentication, API access, quota, "
                 "and service availability."
             ) from GeminiBoundaryError("Sanitized Gemini invocation failure.")
         if not isinstance(result, AIMessage) or result.tool_calls:
