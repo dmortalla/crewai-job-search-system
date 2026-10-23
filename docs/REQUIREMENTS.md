@@ -13,7 +13,7 @@ silently replace source requirements.
 | ID | Requirement | Status |
 | --- | --- | --- |
 | C-001 | Retrieve authenticated USAJobs results by keyword and location | Implemented; offline verified; controlled live success supplied in Story 3 acceptance |
-| C-002 | Use Google Gemini as the project LLM | JD Analyst integrated and tested offline; live Gemini verification pending |
+| C-002 | Use Google Gemini as the project LLM | JD Analyst tested offline; human-supplied direct provider success; realistic live analysis pending |
 | C-003 | Use LangChain ChatGoogleGenerativeAI | Direct integration via CrewAI adapter verified offline |
 | C-004 | Implement the JD Analyst agent and task | Implemented; real Agent/Task construction and fake-model execution verified |
 | C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live report and persistence pending |
@@ -35,7 +35,7 @@ silently replace source requirements.
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | USAJobs boundary and JD prompt/task containment tested deterministically; live LLM robustness unverified |
-| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini initialization/invocation boundaries tested offline |
+| E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
 | E-008 | Provide downloadable generated materials | Planned |
 | E-009 | Retain multiple application-preparation records | Planned |
 | E-010 | Support user-provided candidate profile and resume | Planned |
@@ -111,7 +111,19 @@ human-review, and untrusted-job authority boundaries remain unchanged.
 Offline evidence covers both real LangChain construction paths with a fake SDK,
 invalid/missing configuration, SDK auth precedence, and sanitized auth failures.
 Human-supplied ADC/project/API readiness is separate from live inference evidence;
-successful live Gemini inference remains pending independent post-commit acceptance.
+at the ADC enhancement commit, live Gemini inference was still pending independent
+acceptance. Subsequent direct-provider evidence is recorded below.
+
+Story 3 reliability evidence: a human-supplied bounded Developer API call through
+ChatGoogleGenerativeAI returned nonempty text with gemini-3.8-flash. A realistic
+JD-sized request subsequently failed with GoogleAPIError/503. Direct provider
+success does not establish successful end-to-end JD analysis. The adapter now
+retries only approved provider 500/502/503/504 and connection-establishment timeouts,
+with three total attempts and bounded exponential backoff/jitter. Configuration,
+authentication, other client errors, and ambiguous transport failures fail fast.
+Offline regressions cover real exception inheritance/translation, recovery,
+exhaustion, bounded delays, and sanitized errors. Corrected realistic live acceptance
+remains pending; no provider/model/auth fallback is implemented.
 
 ## Deferred Product Scope
 

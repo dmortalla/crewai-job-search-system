@@ -38,7 +38,7 @@ Story 3: Grounded JD Analyst agent and task.
 | Downloads and history | Not started |
 | Automated quality gates | Stories 1-3 Ruff, pytest, and compileall verified locally |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
-| Live Gemini verification | Not started |
+| Live Gemini verification | Human-supplied direct provider PASS; JD-sized request 503; reliability rerun pending |
 | Deployment | Not started |
 | GitHub publication | Not started |
 | LinkedIn evidence audit | Not started |
@@ -368,7 +368,8 @@ Evidence classes:
   required project/location, conflicting environment state, repr/serialization,
   value-free chained auth errors, unchanged USAJobs validation, and absent explicit
   temperature. Existing JD task/construction/execution tests remain in the suite.
-- Live Gemini inference: not performed or claimed. Independent post-commit
+- At the ADC enhancement commit, live Gemini inference was not performed or claimed.
+  Independent post-commit
   acceptance must verify model/location availability, project IAM/quota/billing,
   and actual report output. ADC token readiness alone does not prove inference.
 
@@ -387,8 +388,75 @@ effective temperature is None. Focused tests passed and the complete formal gate
 sequence then passed without removing accepted tests or relaxing quality rules.
 The focused local commit subject is `feat: add adc vertex authentication`.
 
+## Story 3 Reliability Repair
+
+Starting baseline: clean `main` at `c225e46268ba74113e108dd4580daae68f2caf77`
+(`feat: add adc vertex authentication`). No credential source was read or changed.
+
+Human-supplied live evidence recorded on 2026-10-22: a bounded direct provider
+acceptance through the existing ChatGoogleGenerativeAI client passed and returned
+nonempty text using gemini-3.8-flash via the Gemini Developer API. The human reports
+that the Generative Language API was explicitly enabled and no Vertex billing was
+enabled. A realistic JD-sized provider request then failed with
+langchain_google_genai.chat_models.GoogleAPIError, status/code 503. Production
+code/repository were unchanged by those probes. This is direct provider evidence,
+not a successful realistic JD analysis/report or corrected retry acceptance.
+Codex performed no live call, key inspection, or cloud configuration changes.
+
+Root cause: one SDK attempt and one adapter invocation provided no recovery from
+transient service failure. Installed GoogleAPIError inherits google.genai.APIError,
+which the existing boundary already caught and sanitized; the source-string
+inspection's negative signal did not establish a missing exception handler.
+Installed LangChain `_handle_server_error` translates ServerError into that subtype;
+a regression test exercises the real translation and retry path with a fake SDK.
+
+The adapter now makes at most three attempts per call, reusing the same model,
+authentication, prepared messages, disabled tracing, and empty callbacks. Only
+numeric APIError codes 500, 502, 503, and 504 are retryable. The approved set matches
+server codes in installed google-genai's retry contract and the guidance for
+transient failures in [Google's troubleshooting guide](https://ai.google.dev/gemini-api/docs/troubleshooting).
+httpx/httpx2 ConnectTimeout is also retryable because connection establishment
+timed out before the model request could be sent. Installed google-genai supports
+both HTTP client namespaces; their known HTTP errors are sanitized consistently.
+Generic connection errors may reflect permanent DNS/TLS failures, and read/write
+failures can follow provider processing, so they are not retried. Authentication,
+ADC refresh/discovery, malformed requests, ValueError, 400/401/402/403, other client
+codes, 429 (ambiguous quota exhaustion), and unapproved 5xx fail fast. No messages
+or response-body strings are used for classification.
+
+Before retry number one/two, nominal delays are 1s/2s. Uniform multiplicative
+jitter samples [0.75, 1.0] of the nominal delay: actual sleeps are [0.75, 1]s and
+[1.5, 2]s. A 4s nominal cap bounds the helper independently of attempt count.
+Production sleeps total at most 3s, with no sleep after success/permanent failure
+or final exhaustion. Sleep/random boundaries are patched in offline tests.
+SDK max_retries=1 stays unchanged, avoiding multiplied SDK retries. The inherited
+CrewAI rate-limit wrapper sees only value-free final errors, not raw provider
+exceptions; tests verify no extra attempts for permission/quota failures.
+
+Raw exceptions are consumed only inside the invocation boundary, discarded before
+backoff, and never logged. Exhaustion/permanent failure raises GeminiBoundaryError
+outside the handler with a sanitized diagnostic cause and no raw context. No
+model, provider, or auth-mode fallback occurs. Initialization and model-output
+validation do not gain retries; the JD authority and structured-report contracts
+are unchanged. All prior API-key/ADC and JD behavior tests remain in the suite.
+
+Independent acceptance still needs a realistic JD request and report verification.
+Three attempts do not guarantee availability. The existing 60s request timeout is
+per attempt; retries do not impose a new overall wall-clock deadline. Provider
+5xx retries can repeat generation and potentially consume quota; they are bounded
+and never enable billing or change any cloud policy. No USAJobs, authentication
+default, credential, dependency/lockfile, or Story 4 changes are included.
+
+Reliability quality evidence: 32 new offline tests passed, then the complete gates
+passed: `uv run ruff check .` reported `All checks passed!`; `uv run pytest`
+reported `196 passed, 77 warnings in 18.52s`; and
+`uv run python -m compileall job_hunt_assistant tests` exited 0. All 164 accepted
+tests remain unchanged. Warnings are the same known CrewAI deprecations.
+The focused local commit subject is `fix: add bounded gemini transient retries`.
+
 ## Next Milestone
 
-Live Gemini interoperability/quality still needs separate authorized verification.
+Realistic live JD-analysis interoperability/report quality still needs independent
+verification after the reliability repair.
 Resume/Cover Letter, Messaging, full Crew orchestration, Streamlit, persistence,
 and deployment remain pending. Story 4 has not been started.

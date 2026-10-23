@@ -4,9 +4,12 @@ The private chat client is never included in the adapter's repr/serialization.
 No model call occurs during construction. Tracing and tool invocation are denied.
 """
 
+from random import uniform
+from time import sleep
 from typing import Any
 
 import httpx
+import httpx2
 from crewai import BaseLLM
 from crewai.utilities.token_counter_callback import TokenCalcHandler
 from google.auth.exceptions import GoogleAuthError
@@ -22,6 +25,24 @@ from job_hunt_assistant.utils.config import Configuration, load_config
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_TIMEOUT = 60.0
 GEMINI_MAX_OUTPUT_TOKENS = 4096
+GEMINI_MAX_ATTEMPTS = 3
+GEMINI_INITIAL_BACKOFF = 1.0
+GEMINI_MAX_BACKOFF = 4.0
+
+
+def _is_transient(error: Exception) -> bool:
+    # GoogleAPIError inherits SDK APIError; inspect numeric codes, never messages.
+    if isinstance(error, APIError):
+        return type(error.code) is int and error.code in (500, 502, 503, 504)
+    # Connection establishment timed out before a request could be sent. Generic
+    # ConnectError may instead indicate permanent DNS/TLS configuration failures;
+    # read/write failures may follow provider processing, so fail fast on those.
+    return isinstance(error, (httpx.ConnectTimeout, httpx2.ConnectTimeout))
+
+
+def _retry_delay(attempt: int) -> float:
+    base = min(GEMINI_MAX_BACKOFF, GEMINI_INITIAL_BACKOFF * 2**attempt)
+    return uniform(0.75 * base, base)
 
 
 class GeminiBoundaryError(RuntimeError):
@@ -92,7 +113,13 @@ class GeminiLangChainLLM(BaseLLM):
                 max_retries=1,
                 callbacks=[],
             )
-        except (ValueError, APIError, httpx.HTTPError, GoogleAuthError):
+        except (
+            ValueError,
+            APIError,
+            httpx.HTTPError,
+            httpx2.HTTPError,
+            GoogleAuthError,
+        ):
             failed = True
         if failed:
             raise GeminiBoundaryError(
@@ -134,6 +161,9 @@ class GeminiLangChainLLM(BaseLLM):
 
         Returns:
             Non-empty text, combining text blocks if the provider returns blocks.
+            Transient provider 500/502/503/504 and connection-establishment
+            timeouts get at most three attempts. Delays use exponential backoff
+            with bounded jitter; SDK attempts stay at one per invocation.
 
         Raises:
             GeminiBoundaryError: Unsupported call, provider failure, or unusable
@@ -167,17 +197,28 @@ class GeminiLangChainLLM(BaseLLM):
         else:
             raise GeminiBoundaryError("Provide non-empty text model messages.")
         failed = False
-        try:
-            with tracing_context(enabled=False):
-                result = self._chat_model.invoke(prepared, config={"callbacks": []})
-        except (
-            GoogleGenerativeAIError,
-            APIError,
-            httpx.HTTPError,
-            ValueError,
-            GoogleAuthError,
-        ):
-            failed = True
+        for attempt in range(GEMINI_MAX_ATTEMPTS):
+            try:
+                with tracing_context(enabled=False):
+                    result = self._chat_model.invoke(prepared, config={"callbacks": []})
+            except (
+                GoogleGenerativeAIError,
+                APIError,
+                httpx.HTTPError,
+                httpx2.HTTPError,
+                ValueError,
+                GoogleAuthError,
+            ) as error:
+                failed = True
+                retryable = _is_transient(error)
+            else:
+                failed = False
+                break
+            if not retryable or attempt + 1 == GEMINI_MAX_ATTEMPTS:
+                break
+            # Outside the handler: retain no provider exception across backoff
+            # or in the final public error chain. Never log raw retry diagnostics.
+            sleep(_retry_delay(attempt))
         if failed:
             raise GeminiBoundaryError(
                 "Gemini analysis failed; check authentication, API access, quota, "
