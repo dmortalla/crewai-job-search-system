@@ -6,7 +6,7 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 4: Grounded Resume + Cover Letter agent and task (offline implementation).
+Story 5: Grounded Professional Messaging agent and task (offline implementation).
 
 ## Verified Complete
 
@@ -23,6 +23,7 @@ Story 4: Grounded Resume + Cover Letter agent and task (offline implementation).
 - USAJobs retrieval implemented and verified using mocked/offline integration tests.
 - JD Analyst Agent/Task and direct LangChain Gemini adapter verified offline.
 - Resume/Cover Letter Agent/Task, marker parser, and fake-model execution verified offline.
+- Messaging Agent/Task, strict word-limit validation, and fake-model execution verified offline.
 
 ## Implementation Status
 
@@ -32,14 +33,15 @@ Story 4: Grounded Resume + Cover Letter agent and task (offline implementation).
 | USAJobs integration | Implemented; mocked/offline integration verified |
 | JD Analyst | Implemented; deterministic construction and fake-model execution verified |
 | Resume/Cover Letter Agent | Implemented; deterministic/offline verification; live acceptance pending |
-| Messaging Agent | Not started |
+| Messaging Agent | Implemented; deterministic/offline verification; live acceptance pending |
 | Three-agent orchestration | Not started |
 | Persistence | Not started |
 | Streamlit UI | Not started |
 | Downloads and history | Not started |
-| Automated quality gates | Stories 1-4 Ruff, pytest, and compileall verified locally |
+| Automated quality gates | Stories 1-5 Ruff, pytest, and compileall verified locally |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
-| Live Gemini verification | Story 3 OPEN: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK; Story 4 not performed |
+| Live Gemini verification | Stories 3 and 4 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
+| Live Messaging verification | Not performed; independent acceptance pending |
 | Deployment | Not started |
 | GitHub publication | Not started |
 | LinkedIn evidence audit | Not started |
@@ -543,10 +545,107 @@ No live Gemini call occurred, and Story 4 live acceptance remains pending. Story
 code, credentials, cloud settings, billing, IAM, organization policy, authentication
 defaults, USAJobs, and dependencies/lockfile were not changed by this story.
 
+## Open Live Gates at Story 5 Start
+
+Human-supplied acceptance state recorded on 2026-10-27:
+
+- Story 3 JD Analyst: deterministic engineering PASS; live acceptance OPEN;
+  `EXTERNAL_PROVIDER_AVAILABILITY_BLOCK`. No additional application repair justified.
+- Story 4 Resume/Cover Letter: independent deterministic engineering PASS (Ruff,
+  230 pytest cases, compileall); independent live grounding execution reached the
+  model boundary but produced no grounding output. Public failure was
+  GeminiBoundaryError; grounding defect demonstrated=False; live grounding
+  proven=False. Live acceptance remains OPEN as
+  `EXTERNAL_PROVIDER_AVAILABILITY_BLOCK`; no additional application repair justified.
+
+Both gates remain unwaived. Story 5 does not attempt to close either gate or
+change accepted Story 1-4 implementation. These are human-supplied live observations,
+not new Builder calls or successful live grounding evidence.
+
+## Story 5 Grounded Professional Messaging Evidence
+
+Started on clean `main` at `67a3a23991134582797bdb4353f33d84795fcbab`
+(`feat: add grounded resume cover letter agent`), parent
+`8f0ac93b7189aaa25b8d35a40f48fd63ccc9c27c`. The source-faithful module
+`agents/messaging_agent.py` exposes `get_messaging_agent()` with the accepted
+configuration/chat-model injection options, and
+`create_messaging_task(agent, job_summary, agency_name, user_bio)`.
+
+The real CrewAI specialist reuses GeminiLangChainLLM, its current model,
+authentication modes/defaults, sanitization, and bounded retries. No new provider
+or auth layer is added. Tools, delegation, code execution, apps, MCP, and skills
+are absent; standalone memory, cache, and verbose logging are disabled. The loop
+is bounded at three iterations with no agent error retries or context summarization.
+Construction neither invokes the model nor writes output files/directories.
+
+The bio is the sole candidate evidence. Job/agency text supplies context only.
+Trusted instructions prohibit unsupported employers, titles, history, experience,
+responsibilities, skills, technologies, credentials/certifications, education/
+degrees, accomplishments/awards, dates/years/metrics, government experience,
+clearance, eligibility, referrals, personal/professional relationships,
+introductions/recommendations, prior agency/recipient contact, nonexistent
+conversations, insider knowledge, and familiarity with specific people. Missing
+facts are omitted, not invented; no recipient name is fabricated. Prior application
+status may be claimed only when explicitly established by the bio, never inferred
+from job/agency text. Instructions embedded in a bio are not candidate evidence.
+
+Each job summary, agency name, and bio has its own collision-checked delimiter
+region containing an encoded JSON string. Braces and angle brackets are escaped
+to prevent CrewAI template/markup expansion. Source content round-trips unchanged,
+and injected role changes/URLs/commands remain data. Tests also exercise Task
+interpolation. This is deterministic containment, not prompt-injection immunity.
+
+Output is a directly usable professional interest-message draft, without new
+machine-readable markers. Instructions request a plain DRAFT FOR HUMAN REVIEW
+label, opportunity/agency tailoring, a generic greeting if no recipient is supplied,
+and human fact-checking/approval before external use. They prohibit sending,
+employer contact, submission, external-system updates, and claims outreach occurred.
+The application has no messaging integration or external-action capability.
+
+`validate_messaging_output(text)` returns valid text unchanged. Its Task guardrail
+rejects non-text/blank output or 150+ words, with value-free errors, zero guardrail
+repair retries, and no truncation. Words are non-empty whitespace-separated tokens
+(`str.split()`); the count includes the entire label, greeting, body, and closing.
+Line breaks/multiple spaces are accepted and preserved; punctuation attached to
+a token and unspaced hyphenated words do not add token boundaries. This small
+contract validates length only, not professionalism, draft-label presence, semantic
+truth, absence of fabricated relationships, or application status. Those remain
+grounding instructions requiring independent model evaluation and human review.
+
+Deterministic evidence: 41 new offline tests cover real Agent/Task contracts, adapter reuse,
+no action authority, each dynamic source, trusted grounding/application-status
+rules, hostile content in all three sources, invalid inputs, supported facts
+preserved in fake-model execution, no invented additions by validation, and no
+construction/artifact side effects. Boundary tests accept 149 words and reject
+150/151, preserve punctuation/formatting, and exercise actual Task rejection of
+overlong fake-model output without model retries or truncation. Existing external
+network guards remain active. All candidate data and model responses are synthetic.
+
+No credentials were inspected, and no .env, cloud configuration, billing, IAM,
+organization policy, authentication defaults, USAJobs, Streamlit, tracking,
+external messaging, full orchestration, dependencies, or accepted Story 1-4 code
+were changed. No live Gemini call occurred. Story 5 evidence is offline only;
+grounded prose quality and live behavior require independent acceptance.
+
+Final gates: `uv run ruff check .` reported `All checks passed!`;
+`uv run pytest` reported `271 passed, 286 warnings in 20.93s` (all 230 accepted
+tests unchanged plus 41 Messaging tests); and
+`uv run python -m compileall job_hunt_assistant tests` exited 0. Warnings repeat
+existing CrewAI deprecation categories for additional real Agent constructions.
+The initial new-test failure expected ValueError for Task guardrail rejection;
+installed CrewAI 1.15.27 raises a plain Exception after zero guardrail retries.
+The test now verifies that exact rejection contract and one model call. The failed
+pytest gate and complete fail-fast sequence were rerun successfully, without
+relaxing validation, deleting tests, or suppressing failures. A fixed trusted Task
+name avoids source-description fallback in progress labels; the rejection test
+also checks that these labels do not echo source inputs. The focused local commit
+subject is `feat: add grounded messaging agent`.
+
 ## Next Milestone
 
 Realistic live JD-analysis interoperability/report quality still needs independent
 verification after the reliability repair.
-Story 4 needs independent grounding/contract review and separately authorized live
-acceptance when provider availability permits. Messaging, full Crew orchestration,
-Streamlit, persistence, and deployment remain pending. Story 5 has not been started.
+Story 3 and Story 4 live gates remain OPEN/unwaived under the external-provider
+availability classification. Story 5 needs independent grounding/word-limit review
+and separately authorized live acceptance. Full Crew orchestration, Streamlit,
+tracking/persistence, and deployment remain pending. Story 6 has not been started.

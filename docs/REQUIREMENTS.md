@@ -18,9 +18,9 @@ silently replace source requirements.
 | C-004 | Implement the JD Analyst agent and task | Implemented; real Agent/Task construction and fake-model execution verified |
 | C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live report and persistence pending |
 | C-006 | Implement Resume/Cover Letter agent and required output markers | Implemented; real Agent/Task and fake-model execution verified offline; live acceptance pending |
-| C-007 | Implement Messaging agent with outreach under 150 words | Planned |
+| C-007 | Implement Messaging agent with outreach under 150 words | Implemented; deterministic word-limit guardrail and fake-model Task execution verified; live acceptance pending |
 | C-008 | Execute all three specialized agents through CrewAI | Planned |
-| C-009 | Accept dynamic job_data, resume_text, and user_bio | Drafting task accepts dynamic job summary/resume; user_bio and orchestration planned |
+| C-009 | Accept dynamic job_data, resume_text, and user_bio | Agent tasks accept dynamic job summary/resume/bio; full orchestration planned |
 | C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Planned |
 | C-011 | Fetch top five jobs and support one or more selections | Planned |
 | C-012 | Persist resume-summary history and cover-letter artifacts | Planned |
@@ -29,20 +29,20 @@ silently replace source requirements.
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| E-001 | Ground generated materials in supplied candidate facts | Drafting grounding contract and fact-preserving parser tested offline; real-model factuality requires independent review |
+| E-001 | Ground generated materials in supplied candidate facts | Drafting/messaging grounding contracts and non-rewriting validation tested offline; real-model factuality requires independent review |
 | E-002 | Pass meaningful validated context between workflow stages | Planned |
-| E-003 | Require human review before external use | JD/drafting instructions require review; approval UI/workflow planned |
+| E-003 | Require human review before external use | All three agent instructions require review; approval UI/workflow planned |
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
-| E-006 | Separate untrusted data from trusted instructions | USAJobs boundary and JD prompt/task containment tested deterministically; live LLM robustness unverified |
+| E-006 | Separate untrusted data from trusted instructions | USAJobs and all three agent data/task boundaries tested deterministically; live LLM robustness unverified |
 | E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
 | E-008 | Provide downloadable generated materials | Planned |
 | E-009 | Retain multiple application-preparation records | Planned |
-| E-010 | Support user-provided candidate profile and resume | Dynamic resume text accepted by drafting task; profile/UI integration planned |
+| E-010 | Support user-provided candidate profile and resume | Dynamic resume/bio text accepted by tasks; profile/UI integration planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-4 verified offline; future modules pending |
-| E-013 | Keep ordinary tests independent of live external services | Stories 1-4 tested with fake boundaries and external-network guards |
-| E-014 | Never describe generated materials as submitted applications | Drafting contract forbids submission/sent claims; real-model behavior pending independent acceptance |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-5 verified offline; future modules pending |
+| E-013 | Keep ordinary tests independent of live external services | Stories 1-5 tested with fake boundaries and external-network guards |
+| E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts forbid external-action claims; prior application status requires explicit bio evidence; real-model behavior pending acceptance |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
 
@@ -147,6 +147,38 @@ letter usefulness, and human-review behavior. Story 4 has no live acceptance.
 Story 3 final live acceptance remains OPEN as
 `EXTERNAL_PROVIDER_AVAILABILITY_BLOCK` after human-reported realistic 503/504
 observations; no additional Story 3 application repair is claimed or included.
+
+Story 5 implementation evidence: `agents/messaging_agent.py` provides
+`get_messaging_agent()` and
+`create_messaging_task(agent, job_summary, agency_name, user_bio)` using the existing
+Gemini adapter and real CrewAI Agent/Task. Each source has a separate delimited,
+encoded JSON-string region. Bio supplies candidate facts only; job/agency data are
+opportunity context, not qualifications, relationship evidence, or application
+status. Trusted instructions forbid fabricated candidate facts, names, referrals,
+relationships, introductions, prior contact, and unsupported application status.
+The message is a human-review draft, with no sending or external action capability.
+
+`validate_messaging_output(text)` and the Task guardrail enforce non-blank text
+with fewer than 150 whitespace-separated tokens across the entire output. Label,
+greeting, and closing count. Punctuation/formatting is preserved, and invalid output
+is rejected without truncation or repair retries. Output is a plain professional
+message, without added machine-readable markers. Semantic grounding and prose
+quality are not established by length validation.
+
+Offline tests cover real Agent/Task construction, adapter reuse, authority limits,
+dynamic source round-tripping, injection-like content in all three inputs, framework
+interpolation, grounding/application-status instructions, input failures, word-count
+boundaries, non-rewriting validation, supported facts in fake-model execution, and
+actual Task rejection of an overlong draft. No live Gemini call is authorized or
+performed. Story 5 live grounding/quality acceptance remains pending.
+
+Story 5 accepted-baseline live-gate evidence supplied by the human: Story 3 and
+Story 4 deterministic engineering acceptance is PASS; both live gates are OPEN
+and unwaived as `EXTERNAL_PROVIDER_AVAILABILITY_BLOCK`. Story 4 independent
+grounding execution reached the model boundary and failed publicly with
+GeminiBoundaryError, without producing grounding output: grounding defect
+demonstrated=False; live grounding proven=False. Neither story is fully
+live-accepted, and no additional application repair is currently justified.
 
 ## Deferred Product Scope
 
