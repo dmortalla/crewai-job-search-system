@@ -17,10 +17,10 @@ silently replace source requirements.
 | C-003 | Use LangChain ChatGoogleGenerativeAI | Direct integration via CrewAI adapter verified offline |
 | C-004 | Implement the JD Analyst agent and task | Implemented; real Agent/Task construction and fake-model execution verified |
 | C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live report and persistence pending |
-| C-006 | Implement Resume/Cover Letter agent and required output markers | Planned |
+| C-006 | Implement Resume/Cover Letter agent and required output markers | Implemented; real Agent/Task and fake-model execution verified offline; live acceptance pending |
 | C-007 | Implement Messaging agent with outreach under 150 words | Planned |
 | C-008 | Execute all three specialized agents through CrewAI | Planned |
-| C-009 | Accept dynamic job_data, resume_text, and user_bio | Planned |
+| C-009 | Accept dynamic job_data, resume_text, and user_bio | Drafting task accepts dynamic job summary/resume; user_bio and orchestration planned |
 | C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Planned |
 | C-011 | Fetch top five jobs and support one or more selections | Planned |
 | C-012 | Persist resume-summary history and cover-letter artifacts | Planned |
@@ -29,20 +29,20 @@ silently replace source requirements.
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| E-001 | Ground generated materials in supplied candidate facts | Planned |
+| E-001 | Ground generated materials in supplied candidate facts | Drafting grounding contract and fact-preserving parser tested offline; real-model factuality requires independent review |
 | E-002 | Pass meaningful validated context between workflow stages | Planned |
-| E-003 | Require human review before external use | Planned |
+| E-003 | Require human review before external use | JD/drafting instructions require review; approval UI/workflow planned |
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | USAJobs boundary and JD prompt/task containment tested deterministically; live LLM robustness unverified |
 | E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
 | E-008 | Provide downloadable generated materials | Planned |
 | E-009 | Retain multiple application-preparation records | Planned |
-| E-010 | Support user-provided candidate profile and resume | Planned |
+| E-010 | Support user-provided candidate profile and resume | Dynamic resume text accepted by drafting task; profile/UI integration planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-3 verified; future modules pending |
-| E-013 | Keep ordinary tests independent of live external services | Stories 1-3 tested with fake boundaries and external-network guards |
-| E-014 | Never describe generated materials as submitted applications | Planned |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-4 verified offline; future modules pending |
+| E-013 | Keep ordinary tests independent of live external services | Stories 1-4 tested with fake boundaries and external-network guards |
+| E-014 | Never describe generated materials as submitted applications | Drafting contract forbids submission/sent claims; real-model behavior pending independent acceptance |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
 
@@ -124,6 +124,29 @@ authentication, other client errors, and ambiguous transport failures fail fast.
 Offline regressions cover real exception inheritance/translation, recovery,
 exhaustion, bounded delays, and sanitized errors. Corrected realistic live acceptance
 remains pending; no provider/model/auth fallback is implemented.
+
+Story 4 implementation evidence: `agents/resume_cl_agent.py` provides the
+source-faithful `get_resume_cl_agent()` and
+`create_resume_cl_task(agent, job_summary, resume_text)` using the existing
+GeminiLangChainLLM, real CrewAI Agent, and real Task. Two separate delimited JSON
+strings keep job-derived data distinct from resume facts and trusted instructions.
+Job requirements are not candidate qualifications. Trusted instructions forbid
+unsupported candidate facts and all external actions; material is a human-review
+draft. The exact `<<RESUME_SUMMARY>>` and `<<COVER_LETTER>>` markers delimit the
+two output bodies. A small public parser and Task guardrail enforce structure,
+with no rewriting or invented facts from deterministic parsing logic.
+
+Offline evidence: `tests/test_resume_cl_agent.py` covers real construction,
+adapter reuse, authority restrictions, separate dynamic inputs, injection-like
+text in either input, framework interpolation, invalid inputs, exact markers,
+malformed output, safe errors, preservation of representative source facts in
+fake-model output, and actual Task execution with a fake model. This establishes
+deterministic contracts, not semantic validation or prompt-injection immunity.
+Independent acceptance must evaluate actual model grounding, government-job
+letter usefulness, and human-review behavior. Story 4 has no live acceptance.
+Story 3 final live acceptance remains OPEN as
+`EXTERNAL_PROVIDER_AVAILABILITY_BLOCK` after human-reported realistic 503/504
+observations; no additional Story 3 application repair is claimed or included.
 
 ## Deferred Product Scope
 

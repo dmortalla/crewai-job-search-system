@@ -6,7 +6,7 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 3: Grounded JD Analyst agent and task.
+Story 4: Grounded Resume + Cover Letter agent and task (offline implementation).
 
 ## Verified Complete
 
@@ -22,6 +22,7 @@ Story 3: Grounded JD Analyst agent and task.
 - Offline configuration tests and Ruff/pytest/compile quality gates verified.
 - USAJobs retrieval implemented and verified using mocked/offline integration tests.
 - JD Analyst Agent/Task and direct LangChain Gemini adapter verified offline.
+- Resume/Cover Letter Agent/Task, marker parser, and fake-model execution verified offline.
 
 ## Implementation Status
 
@@ -30,15 +31,15 @@ Story 3: Grounded JD Analyst agent and task.
 | Configuration | Environment boundary implemented and unit-tested |
 | USAJobs integration | Implemented; mocked/offline integration verified |
 | JD Analyst | Implemented; deterministic construction and fake-model execution verified |
-| Resume/Cover Letter Agent | Not started |
+| Resume/Cover Letter Agent | Implemented; deterministic/offline verification; live acceptance pending |
 | Messaging Agent | Not started |
 | Three-agent orchestration | Not started |
 | Persistence | Not started |
 | Streamlit UI | Not started |
 | Downloads and history | Not started |
-| Automated quality gates | Stories 1-3 Ruff, pytest, and compileall verified locally |
+| Automated quality gates | Stories 1-4 Ruff, pytest, and compileall verified locally |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
-| Live Gemini verification | Human-supplied direct provider PASS; JD-sized request 503; reliability rerun pending |
+| Live Gemini verification | Story 3 OPEN: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK; Story 4 not performed |
 | Deployment | Not started |
 | GitHub publication | Not started |
 | LinkedIn evidence audit | Not started |
@@ -454,9 +455,98 @@ reported `196 passed, 77 warnings in 18.52s`; and
 tests remain unchanged. Warnings are the same known CrewAI deprecations.
 The focused local commit subject is `fix: add bounded gemini transient retries`.
 
+## Story 3 Live Hold at Story 4 Start
+
+Human-supplied acceptance state recorded on 2026-10-26: Story 3 deterministic
+engineering acceptance is green (196 tests, Ruff, compileall). A minimal Developer
+API request previously proved functional, but realistic requests repeatedly
+returned 503/504, including a 503 after 3.33 seconds with a configured 60s timeout.
+The final live gate remains OPEN, classified
+`EXTERNAL_PROVIDER_AVAILABILITY_BLOCK`; it is neither waived nor marked complete.
+The accepted retry repair remains unchanged. These observations do not justify
+additional application repair in Story 4. Codex made no live request.
+
+## Story 4 Grounded Resume + Cover Letter Evidence
+
+Starting baseline: clean `main` at
+`8f0ac93b7189aaa25b8d35a40f48fd63ccc9c27c`
+(`fix: add bounded gemini transient retries`), with all accepted Story 1-3 code
+and tests preserved. The source-faithful module `agents/resume_cl_agent.py`
+provides `get_resume_cl_agent()` (optional accepted configuration/chat-model test
+injection) and `create_resume_cl_task(agent, job_summary, resume_text)`.
+
+The specialist uses the existing GeminiLangChainLLM without new provider/auth
+logic. Tools, delegation, code execution, apps, MCP, and skills are absent;
+standalone memory, cache, and verbose logging are disabled. It inherits the
+accepted model, authentication modes/defaults, sanitization, and bounded retries.
+No Messaging Agent, full Crew, orchestration, UI, tracking, or persistence is added.
+
+Grounding contract: resume_text is the sole source of candidate facts. Job summary
+is targeting context only, even when it comes from prior model analysis. Job
+requirements do not establish candidate qualifications. The agent may reorganize,
+emphasize, summarize, and tailor supplied resume facts but may not invent or imply
+unsupported employment, titles, employers, experience, responsibilities, skills,
+technologies, credentials, certifications, education/degrees, accomplishments,
+awards, dates, years, metrics, clearance, government/domain expertise, eligibility,
+referrals, or relationships. Missing facts are omitted, not filled in. Government
+orientation must not become an unsupported claim of government qualifications.
+Personalization uses only supplied facts, with no invented identities or addresses.
+
+Job summary and resume each occupy a separate collision-checked delimiter region
+containing a JSON string, following the accepted JD pattern. Braces/angle brackets
+are escaped to prevent framework template/markup expansion, and source content
+round-trips unchanged. Embedded instructions have no authority, and input URLs
+are never visited. This is tested deterministic separation, not injection immunity.
+
+Exact output contract: `<<RESUME_SUMMARY>>` then `<<COVER_LETTER>>`, each once on
+its own line with a non-empty body and no preamble. The requested summary is concise
+and recruiter-usable; the cover letter is professional, personalized, and government
+oriented. Both are labeled DRAFT FOR HUMAN REVIEW. Trusted instructions require a
+human to verify grounding and approve external use, prohibit sending/submitting,
+and prohibit claims that an external action occurred.
+
+`parse_resume_cl_output(text)` returns `(resume_summary, cover_letter)`, stripping
+only surrounding whitespace. It rejects non-text, missing/duplicate/reversed/inline
+markers, preambles, and empty bodies with value-free errors. The callable Task
+guardrail uses this parser with zero guardrail retries. This is a structural
+validator: it does not detect semantic fabrication, enforce every prose instruction,
+or establish that a model complied. No application code invents candidate facts.
+Independent semantic evaluation and human verification remain mandatory; no hard
+grounding guarantee is inferred merely from a valid output shape.
+
+Construction performs no inference or artifact writes. Task.output_file is None
+and create_directory is False. Later orchestration can consume the parsed strings;
+history/artifact persistence stays deferred. Offline fake-model execution exercises
+the real CrewAI Task guardrail and existing adapter, preserving synthetic resume
+facts without promoting the job-only clearance requirement into a candidate claim.
+
+Verification: 34 new offline tests cover the Agent/Task contracts, adapter reuse,
+authority limits, trusted grounding instructions, both dynamic input regions,
+hostile inputs and template interpolation, invalid inputs, public parsing and
+malformed output, non-fabricating deterministic parsing, no construction/output-file
+side effects, and real Task execution with fake model output. All 196 accepted
+tests remain unchanged and green. No key is needed for the injected model path;
+live construction still uses the accepted configuration boundary. Ordinary tests
+retain the existing external-network guards and synthetic-only candidate data.
+
+Quality gates: `uv run ruff check .` reported `All checks passed!`;
+`uv run pytest` reported `230 passed, 178 warnings in 16.39s`;
+`uv run python -m compileall job_hunt_assistant tests` exited 0. Warning occurrences
+repeat existing CrewAI deprecation categories for additional real Agent instances.
+The initial E501 goal-string diagnostic was repaired by shortening that literal;
+the failed Ruff gate and complete sequence subsequently passed without relaxed
+rules or removed tests. The local commit subject is
+`feat: add grounded resume cover letter agent`.
+
+Story 4 evidence is implemented architecture plus deterministic/offline tests only.
+No live Gemini call occurred, and Story 4 live acceptance remains pending. Story 3
+code, credentials, cloud settings, billing, IAM, organization policy, authentication
+defaults, USAJobs, and dependencies/lockfile were not changed by this story.
+
 ## Next Milestone
 
 Realistic live JD-analysis interoperability/report quality still needs independent
 verification after the reliability repair.
-Resume/Cover Letter, Messaging, full Crew orchestration, Streamlit, persistence,
-and deployment remain pending. Story 4 has not been started.
+Story 4 needs independent grounding/contract review and separately authorized live
+acceptance when provider availability permits. Messaging, full Crew orchestration,
+Streamlit, persistence, and deployment remain pending. Story 5 has not been started.
