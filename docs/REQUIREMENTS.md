@@ -23,7 +23,7 @@ silently replace source requirements.
 | C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts dynamic job-description text, resume, bio, and agency; UI pending |
 | C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Planned |
 | C-011 | Fetch top five jobs and support one or more selections | Planned |
-| C-012 | Persist resume-summary history and cover-letter artifacts | Planned |
+| C-012 | Persist resume-summary history and cover-letter artifacts | Implemented in Story 7; deterministic local persistence verified; UI consumption pending |
 
 ## Engineering Requirements
 
@@ -36,13 +36,13 @@ silently replace source requirements.
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | USAJobs and all three agent data/task boundaries tested deterministically; live LLM robustness unverified |
 | E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
-| E-008 | Provide downloadable generated materials | Planned |
-| E-009 | Retain multiple application-preparation records | Planned |
+| E-008 | Provide downloadable generated materials | Persistence and artifact metadata implemented in Story 7; Streamlit download behavior still pending |
+| E-009 | Retain multiple application-preparation records | Implemented in Story 7; append-only history with a stable CSV schema verified deterministically |
 | E-010 | Support user-provided candidate profile and resume | Dynamic resume/bio text accepted by tasks; profile/UI integration planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 6 extends established offline quality gates |
-| E-013 | Keep ordinary tests independent of live external services | Story 6 uses deterministic fake models and existing external-network guards |
-| E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts forbid external-action claims; prior application status requires explicit bio evidence; real-model behavior pending acceptance |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 7 extends established offline quality gates |
+| E-013 | Keep ordinary tests independent of live external services | Story 7 uses deterministic local persistence and existing external-network guards |
+| E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts forbid external-action claims; Story 7 records preparation only, with a preparation status and no submission wording; prior application status requires explicit bio evidence; real-model behavior pending acceptance |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
 
@@ -61,6 +61,13 @@ holds before CrewAI initialization on every entry point. No external action
 occurs, and human review is required. Stories 3, 4, and 5 live semantic gates
 remain OPEN and unwaived under EXTERNAL_PROVIDER_AVAILABILITY_BLOCK; Story 6 has
 no live acceptance evidence.
+
+Story 7 adds the local persistence layer: cover-letter artifacts and an
+append-only application-preparation history with a stable CSV schema. Records
+describe preparation only and never a submitted application. Runtime artifact
+paths stay outside version control, and persistence remains an explicit
+caller-controlled operation rather than an automatic orchestrator side effect.
+No external action occurs, and human review is required.
 
 Documentation alone does not prove implementation.
 
@@ -193,6 +200,29 @@ grounding execution reached the model boundary and failed publicly with
 GeminiBoundaryError, without producing grounding output: grounding defect
 demonstrated=False; live grounding proven=False. Neither story is fully
 live-accepted, and no additional application repair is currently justified.
+
+Story 7 implementation evidence: `utils/tracking.py` implements the
+source-required `save_cover_letter_file(...)` and `log_application(...)` plus a
+`read_application_history(...)` reader. Cover letters are stored verbatim as
+UTF-8 text under unique, timestamped file names built only from fixed
+fragments, a UTC timestamp, and a random token; no caller, job, or model text
+becomes a path component, and exclusive creation never overwrites an existing
+artifact. History is an append-only `applications_log.csv` with a stable
+six-column schema that preserves commas, quotes, embedded newlines, and
+Unicode, writes its header only when the file is created, and records
+preparation status `materials_generated` rather than any submitted state.
+`tests/test_tracking.py` provides deterministic offline evidence for schema
+creation, append behavior, header uniqueness, field round-tripping, input
+rejection, filename uniqueness, collision refusal, traversal containment,
+content-safe errors, append failure safety, credential independence, absence
+of any network or submission capability, orchestrator separation, the
+repository privacy boundary, and refusal of an artifact name that would leave
+the artifact directory. Story 7 performs no live provider call, no
+external action, and no application submission; history records describe
+application preparation, never an applied or submitted application. E-008
+remains open until the Streamlit download behavior is implemented and
+independently verified. Stories 3, 4, 5, and 6 live semantic gates remain OPEN
+and unwaived.
 
 ## Deferred Product Scope
 

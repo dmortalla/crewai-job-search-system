@@ -6,7 +6,8 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 6: Sequential three-agent orchestration with meaningful handoffs (offline).
+Story 7: Application-preparation tracking and generated artifact persistence
+(offline).
 
 ## Verified Complete
 
@@ -24,6 +25,8 @@ Story 6: Sequential three-agent orchestration with meaningful handoffs (offline)
 - JD Analyst Agent/Task and direct LangChain Gemini adapter verified offline.
 - Resume/Cover Letter Agent/Task, marker parser, and fake-model execution verified offline.
 - Messaging Agent/Task, strict word-limit validation, and fake-model execution verified offline.
+- Sequential three-agent Crew orchestration with meaningful handoffs verified offline.
+- Application-preparation history and cover-letter artifact persistence verified offline.
 
 ## Implementation Status
 
@@ -35,12 +38,12 @@ Story 6: Sequential three-agent orchestration with meaningful handoffs (offline)
 | Resume/Cover Letter Agent | Implemented; deterministic/offline verification; live acceptance pending |
 | Messaging Agent | Implemented; deterministic/offline verification; live acceptance pending |
 | Three-agent orchestration | Implemented; native sequential Crew and explicit task dependencies verified offline |
-| Persistence | Not started |
+| Persistence | Implemented; deterministic local artifact and history persistence verified offline |
 | Streamlit UI | Not started |
-| Downloads and history | Not started |
-| Automated quality gates | Story 6 extends accepted Stories 1-5 offline gates |
+| Downloads and history | Persistence and artifact metadata implemented; Streamlit download behavior pending |
+| Automated quality gates | Story 7 extends accepted Stories 1-6 offline gates |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
-| Live Gemini verification | Stories 3, 4, and 5 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
+| Live Gemini verification | Stories 3, 4, 5, and 6 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
 | Live Messaging verification | Deterministic independent acceptance PASS; live semantic gate OPEN/unwaived |
 | Deployment | Not started |
 | GitHub publication | Not started |
@@ -772,3 +775,95 @@ remains offline evidence only and is not live-accepted.
 Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
 **317 passed, 978 warnings in 28.65s** (271 accepted tests unchanged plus 46
 Story 6 tests); `python -m compileall job_hunt_assistant tests` exited 0.
+
+## Story 7 Application-Preparation Tracking and Artifact Persistence
+
+Story 7 started on clean `main` at
+`8a74bd22a5c1168043ab8a7de7101d68c9831ca2`
+(`fix: harden grounded job search orchestration boundaries`), parent
+`51223aee26599ed9256525b36b95330db07b707d`. Accepted Story 1-6 agent, Gemini,
+USAJobs, and orchestration behavior, dependencies, lockfile, and configuration
+defaults remain unchanged. No accepted Story 1-6 test file was modified.
+
+`job_hunt_assistant/utils/tracking.py` implements the source-required
+`save_cover_letter_file(...)` and `log_application(...)`, plus a
+`read_application_history(...)` reader for the later UI. It is a plain
+filesystem layer with no database, ORM, repository, or service abstraction.
+Typed frozen records `CoverLetterArtifact` and `ApplicationRecord` carry the
+metadata a later Streamlit view needs for history rows and downloads without
+re-implementing persistence.
+
+Cover-letter artifacts are stored verbatim as UTF-8 text. File names are built
+only from fixed fragments, a UTC timestamp, and a random token, so no job
+title, agency name, candidate text, or model output ever becomes a path
+component; traversal attempts cannot escape the artifact directory. Creation
+uses exclusive mode, so an existing artifact is never overwritten, and a
+collision raises a content-safe error. The returned artifact exposes its
+location, name, creation time, and a content accessor for download support.
+
+Application-preparation history is an append-only `applications_log.csv` with a
+stable six-column schema: prepared_at, job_title, agency, resume_summary,
+cover_letter_artifact, status. The header is written only when the file is
+created or still empty, so later records never repeat it. Commas, quotes,
+embedded newlines, and Unicode round-trip through the standard `csv`
+implementation. Each record is written with a single append call and the file
+is never reopened in replace mode, so an ordinary write failure cannot corrupt
+existing records. This is a proportionate single-process guarantee, not a
+multi-process transaction, and no transactional claim is made.
+
+The `status` value is `materials_generated`. A history record states that
+materials were prepared and are awaiting human review. It never states that an
+application was submitted, sent, approved, or applied, and the stored text is
+checked to contain no such wording. Persistence converts no draft into an
+approved or submitted application.
+
+Privacy and version-control boundary: runtime artifacts stay under
+`job_hunt_assistant/data`, whose `applications_log.csv` and `cover_letters/*`
+paths were already ignored before this story, so no ignore rule changed. The
+only tracked file under that directory remains `cover_letters/.gitkeep`.
+`git check-ignore` confirms the runtime paths stay ignored and `git ls-files`
+confirms no runtime artifact is tracked. Every test writes only inside a
+pytest temporary directory and cleans up after itself. No real resume, candidate
+profile, credential, or existing private artifact was inspected.
+
+The orchestrator boundary is unchanged. `run_job_search()` still returns
+validated human-review drafts and performs no persistence; persistence stays an
+explicit caller-controlled operation, so generation and persistence failures
+remain separable and no model output silently becomes a durable record. A
+mutation check confirmed that adding an implicit save to `run_job_search()`
+fails the orchestrator-separation test.
+
+Deterministic evidence: `tests/test_tracking.py` adds 56 offline tests covering
+CSV schema creation, append-without-replace, header uniqueness, multiple
+readable records, comma/quote/newline/Unicode round-tripping, rejection of
+empty or invalid title, agency, resume summary, and cover letter, unique
+artifact names, collision refusal without overwrite, traversal containment,
+filename content exclusion, safe directory creation, caller-controlled data
+directories, content-safe persistence errors, append failure safety, artifact
+reference validation, history schema validation, credential independence,
+absence of network, provider, submission, and messaging capability, orchestrator
+separation, the unchanged Story 1-6 public contracts, and the repository
+privacy boundary. Bounded mutation checks confirmed the new assertions fail
+when exclusive artifact creation, append-only history writing, header
+uniqueness, filename content exclusion, the preparation status value, the
+artifact reference check, or the orchestrator separation is reverted. Each
+mutation was reverted and the exact candidate content restored.
+
+Limitations: this story implements local filesystem persistence only. It does
+not implement the Streamlit interface, download buttons, selection, review
+approval, or artifact deletion, so E-008 is not complete until the UI download
+behavior is implemented and independently verified. There is no encryption at
+rest, no multi-process locking, and no retention or cleanup policy for runtime
+artifacts. History rows are read back in file order without pagination.
+
+No live Gemini call, live USAJobs call, application submission, message or
+email sending, agency contact, external-system modification, or cloud, billing,
+IAM, policy, or authentication-default change occurred. Credentials were not
+inspected. Stories 3, 4, 5, and 6 live semantic gates remain OPEN and
+unwaived; Story 7 is offline evidence only and is not live-accepted.
+
+Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
+**373 passed, 1013 warnings in 31.51s** (317 accepted tests unchanged plus 56
+new Story 7 tests); `python -m compileall job_hunt_assistant tests` exited 0.
+Warnings are CrewAI deprecation categories exercised by real Agent/Crew
+execution in the accepted suites.
