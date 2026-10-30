@@ -6,7 +6,7 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 5: Grounded Professional Messaging agent and task (offline implementation).
+Story 6: Sequential three-agent orchestration with meaningful handoffs (offline).
 
 ## Verified Complete
 
@@ -34,14 +34,14 @@ Story 5: Grounded Professional Messaging agent and task (offline implementation)
 | JD Analyst | Implemented; deterministic construction and fake-model execution verified |
 | Resume/Cover Letter Agent | Implemented; deterministic/offline verification; live acceptance pending |
 | Messaging Agent | Implemented; deterministic/offline verification; live acceptance pending |
-| Three-agent orchestration | Not started |
+| Three-agent orchestration | Implemented; native sequential Crew and explicit task dependencies verified offline |
 | Persistence | Not started |
 | Streamlit UI | Not started |
 | Downloads and history | Not started |
-| Automated quality gates | Stories 1-5 Ruff, pytest, and compileall verified locally |
+| Automated quality gates | Story 6 extends accepted Stories 1-5 offline gates |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
-| Live Gemini verification | Stories 3 and 4 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
-| Live Messaging verification | Not performed; independent acceptance pending |
+| Live Gemini verification | Stories 3, 4, and 5 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
+| Live Messaging verification | Deterministic independent acceptance PASS; live semantic gate OPEN/unwaived |
 | Deployment | Not started |
 | GitHub publication | Not started |
 | LinkedIn evidence audit | Not started |
@@ -645,7 +645,79 @@ subject is `feat: add grounded messaging agent`.
 
 Realistic live JD-analysis interoperability/report quality still needs independent
 verification after the reliability repair.
-Story 3 and Story 4 live gates remain OPEN/unwaived under the external-provider
-availability classification. Story 5 needs independent grounding/word-limit review
-and separately authorized live acceptance. Full Crew orchestration, Streamlit,
-tracking/persistence, and deployment remain pending. Story 6 has not been started.
+Stories 3, 4, and 5 live semantic gates remain OPEN/unwaived under the
+EXTERNAL_PROVIDER_AVAILABILITY_BLOCK classification. Story 5 independent
+deterministic implementation/word-limit acceptance is PASS (user-supplied).
+Story 6 requires independent deterministic review and separately authorized live
+acceptance. Streamlit, tracking/persistence, and deployment remain pending.
+
+## Story 6 Sequential Orchestration
+
+Started on clean main at `103e936e998a4653622c005495baa1365a981762`,
+subject `feat: add grounded messaging agent`, parent
+`67a3a23991134582797bdb4353f33d84795fcbab`, in the exact requested repository.
+No accepted Story 1-5 implementation, tests, dependencies, or auth defaults changed.
+
+`job_hunt_assistant/orchestrator.py` exposes `build_job_search_crew` and
+`run_job_search`, accepting dynamic job-description text, resume text, user bio,
+and agency name, plus the existing configuration/fake-model injection options.
+It uses all three existing Agent/Task factories and CrewAI Process.sequential.
+Native explicit Task.context dependencies are: JD has none, Resume/CL depends on
+JD, and Messaging depends on both JD and Resume/CL. Real fake-model Crew execution
+tests inspect downstream model requests to prove actual upstream output arrived
+in order, beyond merely asserting graph membership.
+
+Installed CrewAI 1.15.27 has no public switch disabling its implicit SQLite replay
+handler. A narrow private Crew subclass overrides the handler's factory with a
+no-op reset/update/load implementation, avoiding database initialization/writes.
+It also overrides `_get_context` to read the native explicit dependency graph,
+require available non-blank outputs, reapply each accepted upstream guardrail,
+and JSON-encode outputs under fixed untrusted-generated-context labels. Braces
+and angle brackets are escaped. These version-sensitive compatibility hooks do
+not replace CrewAI execution; dependency upgrades require rechecking them.
+Tests prohibit SQLite initialization and verify no working-directory artifacts.
+
+Trusted downstream instructions explicitly distinguish generated context from
+authoritative candidate sources. Resume remains the sole candidate evidence for
+Resume/CL; bio remains the sole candidate evidence for Messaging, even when an
+upstream draft claims other qualifications. Original source boundaries remain
+intact. Encoding and preserved instructions do not prove semantic grounding or
+prompt-injection immunity. All four returned artifacts require human review.
+
+`WorkflowResult` is a frozen, content-redacted-repr dataclass containing
+jd_analysis, resume_summary, cover_letter, outreach_message. Existing Story 4
+marker parsing and Story 5 fewer-than-150-word validation are reused unchanged.
+Invalid upstream output stops execution; no repair drafts or replacement facts
+are manufactured. Execution failures become a value-free WorkflowError raised
+outside the exception handler, without retaining private exception context.
+Existing sanitized configuration/model-construction errors remain intact.
+
+`python -m job_hunt_assistant.orchestrator --help` is inspection-only. Explicit
+demo execution reads a JSON object from stdin with those four input names and
+prints private draft JSON after any CrewAI progress output. Demo execution would
+call Gemini; no such live invocation occurred during Builder work. Tests execute
+the same demo with a fake model. CLI callers must deliberately choose where to
+direct private stdout. Import performs no inference or credential validation.
+
+37 new offline tests cover construction, execution order, actual handoffs,
+candidate authority separation, hostile source/generated text, invalid inputs,
+upstream failures, sanitized exceptions, markers, strict word limit, no replay
+storage/artifacts, and CLI behavior. The first focused test run exposed incorrect
+new-test assumptions about the accepted JD role name and adapter tuple messages;
+bounded test repairs corrected those assumptions without weakening assertions.
+The failed gate was rerun successfully. The uv pytest launcher could not resolve
+its trampoline path, so tests use the identical installed runner through
+`uv run python -m pytest`; no environment/dependency files were changed.
+
+No live Gemini call, application submission, message/email, agency contact,
+external-system modification, or history persistence occurred. Credentials were
+not inspected; cloud, billing, IAM, policy, and authentication defaults are
+unchanged. Stories 3, 4, and 5 live gates remain OPEN and unwaived. Story 6 is
+offline evidence only and is not live-accepted.
+
+Final fail-fast gates: `uv run ruff check .` passed; `uv run python -m pytest`
+reported **308 passed, 685 warnings in 28.71s** (271 accepted tests unchanged plus
+37 new tests); `uv run python -m compileall job_hunt_assistant tests` exited 0.
+Warnings are CrewAI deprecation categories exercised by real Agent/Crew execution.
+Only the new orchestrator, its tests, and these two status/requirements documents
+belong to the focused local commit `feat: orchestrate grounded job search crew`.

@@ -19,8 +19,8 @@ silently replace source requirements.
 | C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live report and persistence pending |
 | C-006 | Implement Resume/Cover Letter agent and required output markers | Implemented; real Agent/Task and fake-model execution verified offline; live acceptance pending |
 | C-007 | Implement Messaging agent with outreach under 150 words | Implemented; deterministic word-limit guardrail and fake-model Task execution verified; live acceptance pending |
-| C-008 | Execute all three specialized agents through CrewAI | Planned |
-| C-009 | Accept dynamic job_data, resume_text, and user_bio | Agent tasks accept dynamic job summary/resume/bio; full orchestration planned |
+| C-008 | Execute all three specialized agents through CrewAI | Sequential Crew implemented; offline execution and explicit dependencies tested in Story 6; live acceptance open |
+| C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts dynamic job-description text, resume, bio, and agency; UI pending |
 | C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Planned |
 | C-011 | Fetch top five jobs and support one or more selections | Planned |
 | C-012 | Persist resume-summary history and cover-letter artifacts | Planned |
@@ -30,7 +30,7 @@ silently replace source requirements.
 | ID | Requirement | Status |
 | --- | --- | --- |
 | E-001 | Ground generated materials in supplied candidate facts | Drafting/messaging grounding contracts and non-rewriting validation tested offline; real-model factuality requires independent review |
-| E-002 | Pass meaningful validated context between workflow stages | Planned |
+| E-002 | Pass meaningful validated context between workflow stages | Explicit Task.context dependencies pass validated JD output to Resume/CL and both upstream outputs to Messaging; generated context has no candidate authority |
 | E-003 | Require human review before external use | All three agent instructions require review; approval UI/workflow planned |
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
@@ -40,13 +40,23 @@ silently replace source requirements.
 | E-009 | Retain multiple application-preparation records | Planned |
 | E-010 | Support user-provided candidate profile and resume | Dynamic resume/bio text accepted by tasks; profile/UI integration planned |
 | E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Stories 1-5 verified offline; future modules pending |
-| E-013 | Keep ordinary tests independent of live external services | Stories 1-5 tested with fake boundaries and external-network guards |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 6 extends established offline quality gates |
+| E-013 | Keep ordinary tests independent of live external services | Story 6 uses deterministic fake models and existing external-network guards |
 | E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts forbid external-action claims; prior application status requires explicit bio evidence; real-model behavior pending acceptance |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
 
 ## Evidence Policy
+
+Story 6 adds offline sequential Crew execution with explicit Task.context
+dependencies. Tests inspect actual downstream model requests for JD and
+Resume/CL output; generated context is JSON-encoded and labeled untrusted, never
+candidate evidence. Resume and bio retain their separate candidate authority.
+The four-field result reuses accepted marker and word-limit validation. A narrow
+CrewAI compatibility adapter disables implicit SQLite replay and encodes context;
+it leaves native execution intact. No external action occurs, and human review
+is required. Stories 3, 4, and 5 live semantic gates remain OPEN and unwaived under
+EXTERNAL_PROVIDER_AVAILABILITY_BLOCK; Story 6 has no live acceptance evidence.
 
 Documentation alone does not prove implementation.
 
