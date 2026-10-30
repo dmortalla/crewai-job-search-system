@@ -1,0 +1,637 @@
+"""Reviewer-facing Streamlit application for the job-search assistant.
+
+This module owns presentation, inputs, job selection, review display, explicit
+persistence controls, downloads, history display, and reviewer guidance only.
+Retrieval, orchestration, validation, grounding, and persistence remain the
+accepted business modules in this package; the interface calls them rather
+than reimplementing them. Accepted functions are reached through their owning
+modules so tests can prove exactly which production seam is used.
+
+Rendering and importing require no credentials and perform no external action.
+Live USAJobs retrieval, live model execution, and persistence happen only when
+a reviewer selects the live mode and initiates the matching action. Generated
+material is an untrusted draft that requires human review; nothing here is
+automatically submitted, sent, or contacted.
+"""
+
+from dataclasses import dataclass
+
+import streamlit as st
+
+from job_hunt_assistant import orchestrator
+from job_hunt_assistant.agents.jd_analyst import REPORT_SECTIONS
+from job_hunt_assistant.utils import tracking, usajobs_api
+from job_hunt_assistant.utils.config import ConfigurationError
+from job_hunt_assistant.utils.gemini import GeminiBoundaryError
+from job_hunt_assistant.utils.usajobs_api import USAJobsJob
+
+APP_TITLE = "Grounded Job Search Assistant"
+APP_SUBTITLE = (
+    "Search government job openings, generate grounded application materials "
+    "for one or more selections, review every draft, and save preparation "
+    "records when you are ready."
+)
+TOP_RESULTS = 5
+REVIEW_REQUIRED = "DRAFT FOR HUMAN REVIEW"
+HISTORY_HEADING = "Application Preparation History"
+DEMO_MODE = "Deterministic demo (no credentials, synthetic data)"
+LIVE_MODE = "Live (credentials required)"
+DEMO_NOTICE = (
+    "DETERMINISTIC REVIEWER DEMO: synthetic sample prose, not produced by "
+    "Gemini or CrewAI live inference."
+)
+SEARCH_LABEL = "Search jobs"
+GENERATE_LABEL = "Generate Draft Materials"
+SAVE_LABEL = "Save Preparation Materials"
+MODE_KEY = "execution_mode"
+SEARCH_RESULTS_KEY = "search_results"
+SEARCH_MESSAGE_KEY = "search_message"
+GENERATED_KEY = "generated_results"
+GENERATION_FAILURE_KEY = "generation_failures"
+PERSISTED_KEY = "persisted_artifacts"
+SELECTED_KEY = "selected_jobs"
+SEARCH_ERROR_KEY = "search_error"
+LIVE_FAILURES: tuple[type[BaseException], ...] = (
+    ConfigurationError,
+    GeminiBoundaryError,
+    orchestrator.WorkflowError,
+    usajobs_api.USAJobsError,
+)
+SAVE_FAILURES: tuple[type[BaseException], ...] = (
+    tracking.TrackingError,
+    tracking.TrackingInputError,
+)
+
+
+@dataclass(frozen=True)
+class GeneratedDraft:
+    """Hold one reviewer-visible generated result for a selected job.
+
+    Attributes:
+        job_id: Identifier of the selected job.
+        job_title: Job title the materials were prepared for.
+        agency: Hiring organization the materials were prepared for.
+        result: Validated workflow outputs awaiting human review.
+        demo: True when the prose is deterministic demo text.
+    """
+
+    job_id: str
+    job_title: str
+    agency: str
+    result: orchestrator.WorkflowResult
+    demo: bool
+
+
+def _job_source_text(job: USAJobsJob) -> str:
+    """Compose analyst-facing job text from the accepted typed job record.
+
+    Args:
+        job: One accepted USAJobs announcement, treated as untrusted data.
+
+    Returns:
+        Plain text built only from the accepted announcement fields. The
+        external URL stays out because this text is analysis input, and the
+        accepted agent instructions already forbid following URLs.
+    """
+    sections = (
+        ("Position title", job.title),
+        ("Agency", job.agency),
+        ("Location", job.location),
+        ("Major duties", job.duties),
+        ("Qualification summary", job.qualifications),
+        ("Job summary", job.summary),
+        ("Requirements", job.requirements),
+    )
+    return "\n\n".join(f"{heading}: {body}" for heading, body in sections if body)
+
+
+def _safe_fragment(value: str) -> str:
+    """Return a short ASCII download-name fragment that cannot traverse.
+
+    Args:
+        value: Untrusted identifier text, typically a job identifier.
+
+    Returns:
+        An ASCII fragment of letters, digits, and single hyphens, or an empty
+        string when the value holds no usable characters.
+    """
+    parts: list[str] = []
+    for char in value:
+        if char.isascii() and char.isalnum():
+            parts.append(char)
+        elif parts and parts[-1] != "-":
+            parts.append("-")
+    return "".join(parts).strip("-")[:24].strip("-")
+
+
+def _download_name(prefix: str, job_id: str) -> str:
+    """Build a safe download file name for one generated material.
+
+    Args:
+        prefix: Fixed fragment naming the material kind.
+        job_id: Untrusted job identifier reduced to a safe fragment.
+
+    Returns:
+        A file name made of the fixed prefix, a restricted fragment, and a
+        text extension. No candidate, agency, or model text reaches the name.
+    """
+    return f"{prefix}_{_safe_fragment(job_id) or 'draft'}.txt"
+
+
+def _demo_jobs() -> tuple[USAJobsJob, ...]:
+    """Return five clearly synthetic announcements for the no-key review path.
+
+    Returns:
+        Synthetic announcements with empty URLs, so deterministic mode offers
+        no external navigation and never resembles a live USAJobs response.
+    """
+    titles = (
+        "Data Analyst",
+        "Scripting Analyst",
+        "Reporting Analyst",
+        "Systems Analyst",
+        "Program Analyst",
+    )
+
+    def _demo(index: int, title: str) -> USAJobsJob:
+        return USAJobsJob(
+            job_id=f"DEMO-JOB-{index:04d}",
+            title=f"{title} (Demo)",
+            url="",
+            agency="Synthetic Demo Agency (Demo)",
+            location="Remote (Demo)",
+            qualifications="Synthetic qualification text for the reviewer demo.",
+            summary="Synthetic job summary for the reviewer demo.",
+            duties="Synthetic duty text for the reviewer demo.",
+            requirements="Synthetic requirement text for the reviewer demo.",
+        )
+
+    return tuple(
+        _demo(index, title) for index, title in enumerate(titles, start=1)
+    )
+
+
+def _demo_result(job: USAJobsJob) -> orchestrator.WorkflowResult:
+    """Return synthetic draft materials for the deterministic review path.
+
+    Args:
+        job: The selected synthetic announcement.
+
+    Returns:
+        A WorkflowResult whose prose states that it is deterministic demo
+        text, so it can never be mistaken for live provider inference.
+    """
+    analysis = DEMO_NOTICE + "\n\n" + "\n\n".join(
+        f"## {section}\nSynthetic demo analysis for {job.title}."
+        for section in REPORT_SECTIONS
+    )
+    summary = (
+        f"{DEMO_NOTICE}\n{REVIEW_REQUIRED}: synthetic tailored resume summary "
+        f"prepared for the {job.title} opportunity."
+    )
+    cover = (
+        f"{REVIEW_REQUIRED}: synthetic cover letter drafted for the "
+        f"{job.title} opportunity at {job.agency}. {DEMO_NOTICE}"
+    )
+    outreach = (
+        f"{REVIEW_REQUIRED}: synthetic professional interest message for the "
+        f"{job.title} opportunity at {job.agency}. {DEMO_NOTICE}"
+    )
+    return orchestrator.WorkflowResult(analysis, summary, cover, outreach)
+
+
+def _clear_mode_results() -> None:
+    """Drop search, selection, and preparation state from the previous mode."""
+    st.session_state[SEARCH_RESULTS_KEY] = []
+    st.session_state[SEARCH_MESSAGE_KEY] = ""
+    st.session_state[SEARCH_ERROR_KEY] = ""
+    st.session_state[GENERATED_KEY] = {}
+    st.session_state[GENERATION_FAILURE_KEY] = {}
+    st.session_state[PERSISTED_KEY] = {}
+    if SELECTED_KEY in st.session_state:
+        del st.session_state[SELECTED_KEY]
+
+
+def _reviewer_guidance() -> None:
+    """Render concise guidance that a first-time reviewer can follow."""
+    with st.expander("How to review this application"):
+        st.markdown(
+            "1. Pick an execution mode. Deterministic demo mode needs no "
+            "credentials and shows synthetic results; live mode uses the real "
+            "USAJobs and Gemini paths and needs them."
+            "\n1. Search for jobs, then select one or more of the top five."
+            "\n1. Add your resume text and professional bio. They are grounding "
+            "evidence for the agents, so read them before anything else uses "
+            "them."
+            "\n1. Generate draft materials, read every draft, then use Save "
+            "Preparation Materials for the ones you want to keep."
+        )
+        st.markdown(
+            "**Workflow:** JD Analyst → Resume/Cover Letter Agent → Messaging "
+            "Agent → human review.\n\n"
+            "**Boundaries:** this application never submits an application, "
+            "never sends a message, and never contacts an employer or agency. "
+            "Every generated block is a draft that a human must review before "
+            "any external use, and saved records describe preparation only."
+        )
+
+
+def _present_mode(mode: str) -> None:
+    """Show the visible banner that identifies the active execution mode."""
+    if mode == DEMO_MODE:
+        st.info(
+            "**Deterministic demo mode.** No credentials required. No USAJobs, "
+            "Gemini, or other network request is made, and every shown job, "
+            f"analysis, and draft is synthetic: {DEMO_NOTICE}"
+        )
+    else:
+        st.warning(
+            "**Live mode.** Retrieval and generation use the real USAJobs and "
+            "Gemini paths and require the credentials already configured in "
+            "this environment. Nothing runs until you press the matching "
+            "button."
+        )
+
+
+def _search(mode: str, keyword: str, location: str) -> None:
+    """Run the explicit search action for the selected mode.
+
+    Args:
+        mode: Currently selected execution mode.
+        keyword: Keyword text supplied by the reviewer.
+        location: Location text supplied by the reviewer.
+
+    Returns:
+        None. The result list, the failure message, and a status note are
+        stored for display.
+    """
+    if mode == DEMO_MODE:
+        st.session_state[SEARCH_RESULTS_KEY] = list(_demo_jobs())
+        st.session_state[SEARCH_MESSAGE_KEY] = (
+            f"Loaded {TOP_RESULTS} synthetic demo announcements; no USAJobs "
+            "request was made."
+        )
+        return
+    if not keyword.strip() or not location.strip():
+        st.session_state[SEARCH_MESSAGE_KEY] = ""
+        st.session_state[SEARCH_ERROR_KEY] = (
+            "Provide non-blank keyword and location text to search."
+        )
+        return
+    try:
+        found = usajobs_api.fetch_usajobs(
+            keyword=keyword, location=location, results_per_page=TOP_RESULTS
+        )
+    except LIVE_FAILURES as error:
+        st.session_state[SEARCH_MESSAGE_KEY] = ""
+        st.session_state[SEARCH_ERROR_KEY] = f"Job search failed: {error}"
+        st.session_state[SEARCH_RESULTS_KEY] = []
+    except Exception:
+        st.session_state[SEARCH_MESSAGE_KEY] = ""
+        st.session_state[SEARCH_ERROR_KEY] = (
+            "Job search failed unexpectedly. Please try again later."
+        )
+        st.session_state[SEARCH_RESULTS_KEY] = []
+    else:
+        st.session_state[SEARCH_RESULTS_KEY] = list(found)
+        st.session_state[SEARCH_ERROR_KEY] = ""
+        st.session_state[SEARCH_MESSAGE_KEY] = (
+            f"Retrieved {len(found)} announcement(s) from USAJobs."
+            if found
+            else "No matching announcements were returned. Try different text."
+        )
+
+
+def _generate(
+    mode: str, selected: list[USAJobsJob], resume_text: str, bio_text: str
+) -> None:
+    """Generate draft materials for every selected job, isolating failures.
+
+    Args:
+        mode: Currently selected execution mode.
+        selected: Jobs the reviewer selected for preparation.
+        resume_text: Authoritative resume text supplied by the reviewer.
+        bio_text: Authoritative professional bio supplied by the reviewer.
+
+    Returns:
+        None. Per-job drafts or failure notes are stored for display. An
+        already-generated job is never generated again, so repeated actions do
+        not repeat live model work.
+    """
+    failures: dict[str, str] = {}
+    for job in selected:
+        if job.job_id in st.session_state[GENERATED_KEY]:
+            continue
+        if mode == DEMO_MODE:
+            st.session_state[GENERATED_KEY][job.job_id] = GeneratedDraft(
+                job_id=job.job_id,
+                job_title=job.title,
+                agency=job.agency,
+                result=_demo_result(job),
+                demo=True,
+            )
+            continue
+        if not resume_text.strip() or not bio_text.strip():
+            failures[job.job_id] = (
+                "Provide non-blank resume text and professional bio before "
+                "generating draft materials."
+            )
+            continue
+        try:
+            result = orchestrator.run_job_search(
+                job_description=_job_source_text(job),
+                resume_text=resume_text,
+                user_bio=bio_text,
+                agency_name=job.agency,
+            )
+        except LIVE_FAILURES as error:
+            failures[job.job_id] = f"Failed to generate drafts: {error}"
+        except Exception:
+            failures[job.job_id] = (
+                "Draft generation failed unexpectedly and no draft was "
+                "produced."
+            )
+        else:
+            st.session_state[GENERATED_KEY][job.job_id] = GeneratedDraft(
+                job_id=job.job_id,
+                job_title=job.title,
+                agency=job.agency,
+                result=result,
+                demo=False,
+            )
+    st.session_state[GENERATION_FAILURE_KEY] = failures
+
+
+def _save(draft: GeneratedDraft) -> None:
+    """Persist one reviewed draft using the accepted tracking layer.
+
+    Args:
+        draft: The generated result the reviewer chose to keep.
+
+    Returns:
+        None. Either the saved artifact name or a failure note is stored and
+        shown, so repeated reruns cannot duplicate a preparation record.
+    """
+    try:
+        artifact = tracking.save_cover_letter_file(
+            draft.result.cover_letter, draft.job_title
+        )
+        tracking.log_application(
+            draft.job_title,
+            draft.agency,
+            draft.result.resume_summary,
+            cover_letter_artifact=artifact.filename,
+        )
+    except SAVE_FAILURES as error:
+        st.error(f"The preparation record was not saved: {error}")
+    except Exception:
+        st.error("The preparation record was not saved. Please try again later.")
+    else:
+        st.session_state[PERSISTED_KEY][draft.job_id] = artifact.filename
+        st.success(
+            "Preparation materials saved. The history record describes "
+            "generated materials awaiting review, not a submitted application."
+        )
+
+
+def _show_generated(draft: GeneratedDraft, index: int) -> None:
+    """Display one generated result with review and persistence controls.
+
+    Args:
+        draft: The generated result to present.
+        index: One-based position used for stable visible ordering.
+    """
+    label = "deterministic demo" if draft.demo else "live generation"
+    with st.expander(
+        f"Review draft materials for job {index} ({label})", expanded=True
+    ):
+        st.text(draft.job_title)
+        st.caption(f"Hiring organization: {draft.agency}")
+        st.markdown("**Job description analysis**")
+        st.markdown(draft.result.jd_analysis)
+        st.markdown("**Tailored resume summary**")
+        st.text(draft.result.resume_summary)
+        st.markdown("**Cover letter**")
+        st.text(draft.result.cover_letter)
+        st.markdown("**Professional outreach draft**")
+        st.text(draft.result.outreach_message)
+        st.warning(
+            f"{REVIEW_REQUIRED}. This material is not submitted, sent, or "
+            "approved by this application. A human must review it before any "
+            "external use."
+        )
+        failure = st.session_state[GENERATION_FAILURE_KEY].get(draft.job_id, "")
+        if failure:
+            st.error(failure)
+        saved = st.session_state[PERSISTED_KEY].get(draft.job_id, "")
+        if saved:
+            st.info(
+                f"Preparation materials saved as {saved}. The record is "
+                "labeled as materials generated, not as an application."
+            )
+        else:
+            if st.button(
+                SAVE_LABEL,
+                key=f"save::{draft.job_id}",
+                help=(
+                    "Persists the cover letter and adds one "
+                    "application-preparation record. It does not apply, "
+                    "submit, or send anything."
+                ),
+            ):
+                _save(draft)
+        first, second, third, fourth = st.columns(4)
+        with first:
+            st.download_button(
+                "Cover letter",
+                data=draft.result.cover_letter,
+                file_name=_download_name("cover_letter", draft.job_id),
+                mime="text/plain",
+                key=f"download_cover::{draft.job_id}",
+            )
+        with second:
+            st.download_button(
+                "Resume summary",
+                data=draft.result.resume_summary,
+                file_name=_download_name("resume_summary", draft.job_id),
+                mime="text/plain",
+                key=f"download_summary::{draft.job_id}",
+            )
+        with third:
+            st.download_button(
+                "Job analysis",
+                data=draft.result.jd_analysis,
+                file_name=_download_name("jd_analysis", draft.job_id),
+                mime="text/plain",
+                key=f"download_analysis::{draft.job_id}",
+            )
+        with fourth:
+            st.download_button(
+                "Outreach draft",
+                data=draft.result.outreach_message,
+                file_name=_download_name("outreach_draft", draft.job_id),
+                mime="text/plain",
+                key=f"download_outreach::{draft.job_id}",
+            )
+
+
+def _show_history() -> None:
+    """Render the retained application-preparation history."""
+    st.subheader(HISTORY_HEADING)
+    records = tracking.read_application_history()
+    if not records:
+        st.info(
+            "No application-preparation records yet. Save a reviewed draft to "
+            "create one."
+        )
+        return
+    st.table(
+        {
+            "Prepared at": [record.prepared_at for record in records],
+            "Job title": [record.job_title for record in records],
+            "Agency": [record.agency for record in records],
+            "Cover letter file": [
+                record.cover_letter_artifact or "not saved" for record in records
+            ],
+            "Status": [record.status for record in records],
+        }
+    )
+    st.caption(
+        "Rows record that materials were generated for a selection. They are "
+        "not applications, submissions, or proof of contact."
+    )
+
+
+def _job_search_block(mode: str) -> None:
+    """Render the keyword, location, search action, and its status note.
+
+    Args:
+        mode: Currently selected execution mode, used by the search action.
+    """
+    keyword, location = st.columns(2)
+    with keyword:
+        phrase = st.text_input("Keyword", key="keyword", placeholder="analyst")
+    with location:
+        place = st.text_input("Location", key="location", placeholder="remote")
+    if st.button(
+        SEARCH_LABEL,
+        key="search::run",
+        help="Retrieves up to five announcements for the selected mode.",
+    ):
+        _search(mode=mode, keyword=phrase, location=place)
+    failure = st.session_state[SEARCH_ERROR_KEY]
+    message = st.session_state[SEARCH_MESSAGE_KEY]
+    if failure:
+        st.error(failure)
+    elif message:
+        st.info(message)
+
+
+def main() -> None:
+    """Render the reviewer-facing application."""
+    st.set_page_config(page_title=APP_TITLE, page_icon=":mag_right:", layout="wide")
+    st.title(APP_TITLE)
+    st.caption(APP_SUBTITLE)
+    _reviewer_guidance()
+
+    if GENERATED_KEY not in st.session_state:
+        st.session_state[GENERATED_KEY] = {}
+    if GENERATION_FAILURE_KEY not in st.session_state:
+        st.session_state[GENERATION_FAILURE_KEY] = {}
+    if PERSISTED_KEY not in st.session_state:
+        st.session_state[PERSISTED_KEY] = {}
+    if SEARCH_MESSAGE_KEY not in st.session_state:
+        st.session_state[SEARCH_MESSAGE_KEY] = ""
+    if SEARCH_ERROR_KEY not in st.session_state:
+        st.session_state[SEARCH_ERROR_KEY] = ""
+
+    mode = st.sidebar.radio(
+        "Execution mode",
+        (DEMO_MODE, LIVE_MODE),
+        index=0,
+        key=MODE_KEY,
+        on_change=_clear_mode_results,
+        help="Deterministic demo mode shows synthetic results only.",
+    )
+    if SEARCH_RESULTS_KEY not in st.session_state:
+        st.session_state[SEARCH_RESULTS_KEY] = []
+    _present_mode(mode)
+    with st.sidebar:
+        st.caption(
+            "Job search and draft generation each need an explicit action from "
+            "you. Saved records describe generated materials, never a "
+            "submitted application or a sent message."
+        )
+
+    st.subheader("1. Job search")
+    _job_search_block(mode)
+
+    st.subheader("2. Candidate inputs")
+    st.caption(
+        "The resume and bio are the grounding evidence the agents read. They "
+        "are not saved unless you press a save control, and only the generated "
+        "summary is stored with a preparation record."
+    )
+    resume_text = st.text_area(
+        "Resume text",
+        key="resume_text",
+        placeholder="Paste the resume text for this preparation.",
+    )
+    bio_text = st.text_area(
+        "Professional bio",
+        key="candidate_bio",
+        placeholder="Paste the short professional bio for this preparation.",
+    )
+
+    st.subheader("3. Select jobs and generate draft materials")
+    results = st.session_state[SEARCH_RESULTS_KEY]
+    if results:
+        st.multiselect(
+            "Select jobs to prepare",
+            options=results,
+            format_func=lambda job: f"{job.job_id} | {job.title}",
+            key=SELECTED_KEY,
+            help="Selecting a job does not start generation.",
+        )
+        selected = st.session_state[SELECTED_KEY]
+        count = len(selected)
+        if st.button(
+            GENERATE_LABEL,
+            key="generate::run",
+            disabled=not selected,
+            help=(
+                "Builds the accepted three-agent workflow for each selected "
+                "job. In live mode this calls Gemini, so it is never automatic."
+            ),
+        ):
+            _generate(
+                mode=mode,
+                selected=selected,
+                resume_text=resume_text,
+                bio_text=bio_text,
+            )
+        if selected:
+            st.caption(
+                f"Generate draft materials for {count} selected job(s). "
+                "Already generated selections are not generated again."
+            )
+    else:
+        st.caption("Search first, then select the jobs to prepare.")
+    for job_id, failure in st.session_state[GENERATION_FAILURE_KEY].items():
+        st.error(f"{job_id}: {failure}")
+
+    st.subheader("4. Review generated materials")
+    drafts = list(st.session_state[GENERATED_KEY].values())
+    if not drafts:
+        st.info(
+            "No draft materials yet. Select jobs and use Generate Draft "
+            "Materials."
+        )
+    for index, draft in enumerate(drafts, start=1):
+        _show_generated(draft, index)
+
+    _show_history()
+
+
+if __name__ == "__main__":
+    main()

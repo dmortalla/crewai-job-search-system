@@ -6,8 +6,8 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 7: Application-preparation tracking and generated artifact persistence
-(offline).
+Story 8: Reviewer-facing Streamlit application with deterministic and
+explicit live execution modes.
 
 ## Verified Complete
 
@@ -27,6 +27,8 @@ Story 7: Application-preparation tracking and generated artifact persistence
 - Messaging Agent/Task, strict word-limit validation, and fake-model execution verified offline.
 - Sequential three-agent Crew orchestration with meaningful handoffs verified offline.
 - Application-preparation history and cover-letter artifact persistence verified offline.
+- Reviewer-facing Streamlit application implemented with deterministic and
+  explicit live execution modes, tested through Streamlit's own harness.
 
 ## Implementation Status
 
@@ -39,9 +41,9 @@ Story 7: Application-preparation tracking and generated artifact persistence
 | Messaging Agent | Implemented; deterministic/offline verification; live acceptance pending |
 | Three-agent orchestration | Implemented; native sequential Crew and explicit task dependencies verified offline |
 | Persistence | Implemented; deterministic local artifact and history persistence verified offline |
-| Streamlit UI | Not started |
-| Downloads and history | Persistence and artifact metadata implemented; Streamlit download behavior pending |
-| Automated quality gates | Story 7 extends accepted Stories 1-6 offline gates |
+| Streamlit UI | Implemented; deterministic and live presentation, review, save, download, and history surfaces tested offline |
+| Downloads and history | Implemented: downloads from the interface plus preparation history display |
+| Automated quality gates | Story 8 extends accepted Story 1-7 offline gates |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
 | Live Gemini verification | Stories 3, 4, 5, and 6 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
 | Live Messaging verification | Deterministic independent acceptance PASS; live semantic gate OPEN/unwaived |
@@ -867,3 +869,107 @@ Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
 new Story 7 tests); `python -m compileall job_hunt_assistant tests` exited 0.
 Warnings are CrewAI deprecation categories exercised by real Agent/Crew
 execution in the accepted suites.
+
+## Story 8 Reviewer-Facing Streamlit Application
+
+Story 8 started on clean `main` at
+`26a8b63960877639effdfc5b7991bd7ab08de1db`
+(`feat: add application preparation persistence`), parent
+`8a74bd22a5c1168043ab8a7de7101d68c9831ca2`. Accepted Story 1-7 business
+behavior, dependencies, lockfile, ignore rules, and authentication defaults
+are unchanged; no accepted Story 1-7 implementation or test file was modified.
+
+`streamlit_app.py` is the presentation and integration layer only. It owns
+inputs, selection, review display, explicit persistence controls, downloads,
+history display, and reviewer guidance. Retrieval, orchestration, validation,
+grounding, and persistence remain in the accepted business modules, and the
+interface reaches each accepted function through its owning module, so tests
+can prove exactly which production seam is used. No business rule, validation,
+or persistence logic is reimplemented inside the interface.
+
+Importing the module is side-effect free: no credential is read, no network
+request starts, no model runs, and no file is written. The module body defines
+constants, typed records, demo fixtures, and pure helpers; rendering lives in
+`main()` and runs only when the module is executed as an application.
+
+Two execution modes are present and visually distinct. Deterministic
+reviewer mode needs no credential: it makes no USAJobs, Gemini, or other
+network request, uses five clearly synthetic announcements and synthetic draft
+materials, marks every shown result with an explicit non-live provenance
+label, and exercises the same review, save, download, and history surfaces as
+the live path. Live mode is an explicit opt-in whose retrieval and generation
+require the accepted credentials and run only when the reviewer presses the
+matching control. Switching modes clears the previous mode's results, so no
+mode-foreign output remains.
+
+Search behavior: keyword and location inputs with an explicit search action,
+up to five results rendered as safe plain text with the external URL retained
+as data rather than navigation, a status note for results, an explicit empty
+result message, content-safe errors, and single or multiple selection through
+one typed selection control. Position URLs are never visited, and external job
+text is treated as untrusted data.
+
+Candidate inputs: resume text and a professional bio. They are grounding
+evidence, so the interface explains their role, and they are never persisted
+merely by being entered.
+
+Generation is explicit and failure-isolated per selected job: each selection
+calls the accepted `run_job_search(...)` with inputs composed from the accepted
+typed job record, and one failing selection does not mask another successful
+one, with failures named by job identifier. A successful generated result is
+never persisted implicitly. Review display shows the four accepted workflow
+outputs, a human-review-required boundary, the workflow path, and a save
+control. Only Save Preparation Materials writes through the accepted
+`save_cover_letter_file(...)` and `log_application(...)`; a saved record is
+described as materials generated and never as an application submission, and a
+saved job no longer offers a save control, so ordinary reruns cannot duplicate
+a record. There is no apply, submit, send, or message-recruiter control.
+
+Downloads: the cover letter, tailored resume summary, job analysis, and
+outreach draft are each downloadable directly from the generated material, so
+no persistence is required first. Names are built from fixed fragments plus a
+restricted job identifier and cannot traverse or expose candidate or model
+text. Reviewers never see a server filesystem path in this story.
+
+History is rendered from the accepted `read_application_history(...)`,
+labeled Application Preparation History, with prepared timestamp, job title,
+agency, artifact file name, and preparation status, plus a caption stating
+that rows describe generated materials rather than applications, submissions,
+or proof of contact.
+
+Deterministic evidence: `tests/test_streamlit_app.py` adds 27 tests through
+Streamlit's AppTest harness, covering import safety, dual-mode behavior and
+labels, input presence, explicit search and generation, five-result and empty
+result behavior, content-safe retrieval errors, one and multiple selections,
+the four workflow outputs, review vocabulary and the absence of any submit or
+send control, no implicit persistence, an explicit save boundary, no duplicate
+record on rerun, download availability and name safety, history wording and
+path absence, candidate input privacy, credential absence, accepted-seam usage
+for retrieval, orchestration, and persistence, mocked-output provenance, the
+unchanged accepted contracts, and the repository privacy boundary. Mutation
+checks confirmed that the assertions fail when the deterministic search path,
+the deterministic generation path, the save control, the already-saved guard,
+the already-generated guard, the review warning, or the download layout is
+reverted. Every mutation was reverted and restore outcomes were verified.
+
+Limitations: the interface is not deployed, so E-015 remains planned. Live
+USAJobs and Gemini behavior is exercised with mocked accepted seams until
+independent integration acceptance; live retrieval needs configured
+credentials and was not attempted. Deterministic and mocked output is labeled
+as such, so no deterministic output claims to be provider evidence. The
+story-tested history surface is read-only: editing, deleting, or approving
+records is not implemented, and no file-system path inspection is offered.
+Rich visual styling is deliberately minimal so the engineering stays visible.
+
+No live Gemini call, live USAJobs call, application submission, message or
+email sending, agency or employer contact, external-system modification, or
+cloud, billing, IAM, policy, or authentication-default change occurred.
+Credentials were not inspected or rendered. Stories 3, 4, 5, and 6 live
+semantic gates remain OPEN and unwaived; Story 8 is offline evidence only and
+is not live- or deployment-accepted.
+
+Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
+**400 passed, 1013 warnings in 32.05s** (373 accepted tests unchanged plus 27
+new Story 8 tests); `python -m compileall job_hunt_assistant tests` exited 0.
+Only the new interface, its tests, and these two status/requirements documents
+belong to the focused local commit `feat: add reviewer streamlit application`.

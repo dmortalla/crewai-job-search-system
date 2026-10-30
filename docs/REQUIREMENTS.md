@@ -20,10 +20,10 @@ silently replace source requirements.
 | C-006 | Implement Resume/Cover Letter agent and required output markers | Implemented; real Agent/Task and fake-model execution verified offline; live acceptance pending |
 | C-007 | Implement Messaging agent with outreach under 150 words | Implemented; deterministic word-limit guardrail and fake-model Task execution verified; live acceptance pending |
 | C-008 | Execute all three specialized agents through CrewAI | Sequential Crew implemented; offline execution and explicit dependencies tested in Story 6; live acceptance open |
-| C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts dynamic job-description text, resume, bio, and agency; UI pending |
-| C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Planned |
-| C-011 | Fetch top five jobs and support one or more selections | Planned |
-| C-012 | Persist resume-summary history and cover-letter artifacts | Implemented in Story 7; deterministic local persistence verified; UI consumption pending |
+| C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts all four inputs and Story 8 feeds them from the interface; live semantic acceptance pending |
+| C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Implemented in Story 8; the inputs exist and are tested through Streamlit's own harness |
+| C-011 | Fetch top five jobs and support one or more selections | Implemented in Story 8 with the accepted retrieval seam, five synthetic demo records, and explicit single or multiple selection; live UI integration acceptance still open |
+| C-012 | Persist resume-summary history and cover-letter artifacts | Story 7 persistence consumed from Story 8 with explicit save controls; records describe preparation only |
 
 ## Engineering Requirements
 
@@ -31,18 +31,18 @@ silently replace source requirements.
 | --- | --- | --- |
 | E-001 | Ground generated materials in supplied candidate facts | Drafting/messaging grounding contracts and non-rewriting validation tested offline; real-model factuality requires independent review |
 | E-002 | Pass meaningful validated context between workflow stages | Explicit Task.context dependencies pass validated JD output to Resume/CL and both upstream outputs to Messaging; generated context has no candidate authority |
-| E-003 | Require human review before external use | All three agent instructions require review; approval UI/workflow planned |
+| E-003 | Require human review before external use | Agent contracts and the interface require review before external use; every generated block is labeled a draft |
 | E-004 | Keep credentials outside version control | Foundation |
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | USAJobs and all three agent data/task boundaries tested deterministically; live LLM robustness unverified |
 | E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
-| E-008 | Provide downloadable generated materials | Persistence and artifact metadata implemented in Story 7; Streamlit download behavior still pending |
-| E-009 | Retain multiple application-preparation records | Implemented in Story 7; append-only history with a stable CSV schema verified deterministically |
-| E-010 | Support user-provided candidate profile and resume | Dynamic resume/bio text accepted by tasks; profile/UI integration planned |
-| E-011 | Provide reviewer-visible UI guidance and working results | Planned |
-| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 7 extends established offline quality gates |
-| E-013 | Keep ordinary tests independent of live external services | Story 7 uses deterministic local persistence and existing external-network guards |
-| E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts forbid external-action claims; Story 7 records preparation only, with a preparation status and no submission wording; prior application status requires explicit bio evidence; real-model behavior pending acceptance |
+| E-008 | Provide downloadable generated materials | Deterministically implemented in Story 8: downloadable cover letter, resume summary, job analysis, and outreach draft with safe file names |
+| E-009 | Retain multiple application-preparation records | Story 7 append-only history plus Story 8 histories presented as Application Preparation History |
+| E-010 | Support user-provided candidate profile and resume | Story 8 accepts reviewer-supplied resume text and professional bio and passes them through grounding |
+| E-011 | Provide reviewer-visible UI guidance and working results | Implemented in Story 8: mode banner, workflow guidance, and working deterministic and live results |
+| E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 8 extends established offline quality gates with Streamlit harness tests |
+| E-013 | Keep ordinary tests independent of live external services | Story 8 uses Streamlit's AppTest harness, mocked accepted seams, and existing external-network guards |
+| E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts plus Story 7 records and Story 8 wording describe preparation only; no apply, submit, or send control exists in the interface |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
 
@@ -219,10 +219,35 @@ of any network or submission capability, orchestrator separation, the
 repository privacy boundary, and refusal of an artifact name that would leave
 the artifact directory. Story 7 performs no live provider call, no
 external action, and no application submission; history records describe
-application preparation, never an applied or submitted application. E-008
-remains open until the Streamlit download behavior is implemented and
-independently verified. Stories 3, 4, 5, and 6 live semantic gates remain OPEN
-and unwaived.
+application preparation, never an applied or submitted application. Stories 3,
+4, 5, and 6 live semantic gates remain OPEN and unwaived.
+
+Story 8 implementation evidence: `streamlit_app.py` is a presentation and
+integration layer only; retrieval, orchestration, validation, grounding, and
+persistence stay in the accepted business modules, which the interface reaches
+through their owning modules. Importing the module requires no credential and
+performs no external action. Two execution modes exist: a deterministic
+no-credential reviewer path whose retrieval, generation, review, save, and
+download surfaces need no provider call and carry an explicit synthetic
+provenance label, and an explicit live mode that reaches the accepted
+USAJobs, CrewAI, and tracking seams only on a reviewer action. Keyword,
+location, resume, and bio inputs are tested; generation is explicit and
+failure-isolated per selection; a successful generated result never persists
+implicitly, and only Save Preparation Materials writes through the accepted
+Story 7 layer. Every generated block is labeled a draft for human review, and
+there is no apply, submit, or send control. Downloads cover the cover letter,
+resume summary, job analysis, and outreach draft, with file names reduced to
+fixed fragments and safe identifiers. History is rendered from
+`read_application_history(...)` and labeled Application Preparation History.
+`tests/test_streamlit_app.py` covers these surfaces through Streamlit's AppTest
+harness: import safety, dual-mode behavior, inputs, five-result and empty
+result behavior, content-safe errors, one-or-more selection, explicit
+generation and save boundaries, no-duplicate persistence on rerun, download
+availability and name safety, history wording and path absence, candidate input
+privacy, credential absence, accepted-seam usage, synthetic provenance, and the
+repository privacy boundary. Live USAJobs and Gemini behavior is mocked until
+independent integration acceptance, and no application, message, contact, or
+external action resulted from this story.
 
 ## Deferred Product Scope
 
