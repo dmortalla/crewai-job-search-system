@@ -51,12 +51,16 @@ silently replace source requirements.
 Story 6 adds offline sequential Crew execution with explicit Task.context
 dependencies. Tests inspect actual downstream model requests for JD and
 Resume/CL output; generated context is JSON-encoded and labeled untrusted, never
-candidate evidence. Resume and bio retain their separate candidate authority.
-The four-field result reuses accepted marker and word-limit validation. A narrow
-CrewAI compatibility adapter disables implicit SQLite replay and encodes context;
-it leaves native execution intact. No external action occurs, and human review
-is required. Stories 3, 4, and 5 live semantic gates remain OPEN and unwaived under
-EXTERNAL_PROVIDER_AVAILABILITY_BLOCK; Story 6 has no live acceptance evidence.
+candidate evidence. Resume and bio retain their separate candidate authority,
+each occupying only the accepted source region for its own stage. The four-field
+result reuses accepted marker and word-limit validation. A narrow CrewAI
+compatibility adapter disables implicit SQLite replay and encodes context; it
+leaves native execution intact. Failures name the failing stage using the
+accepted content-free reasons, and the established CrewAI telemetry policy
+holds before CrewAI initialization on every entry point. No external action
+occurs, and human review is required. Stories 3, 4, and 5 live semantic gates
+remain OPEN and unwaived under EXTERNAL_PROVIDER_AVAILABILITY_BLOCK; Story 6 has
+no live acceptance evidence.
 
 Documentation alone does not prove implementation.
 

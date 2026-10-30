@@ -721,3 +721,54 @@ reported **308 passed, 685 warnings in 28.71s** (271 accepted tests unchanged pl
 Warnings are CrewAI deprecation categories exercised by real Agent/Crew execution.
 Only the new orchestrator, its tests, and these two status/requirements documents
 belong to the focused local commit `feat: orchestrate grounded job search crew`.
+
+## Story 6 Independent Verification and Repair
+
+A later Builder session resumed on this repository while the Story 6
+implementation commit `51223aee26599ed9256525b36b95330db07b707d` (parent
+`103e936e998a4653622c005495baa1365a981762`) already existed on `main`. The
+session-start baseline was the expected `103e936`; that implementation commit
+appeared concurrently during the session. It was audited rather than rewritten,
+and this session's own work is one additional focused local commit.
+
+The audit confirmed the deterministic core: real CrewAI `Process.sequential`
+execution, the explicit native `Task.context` dependency graph, upstream output
+re-validation before injection, JSON-encoded untrusted-generated-context
+labelling, and the four-field `WorkflowResult` contract. Two defects were
+repaired.
+
+First, workflow failures collapsed every cause into one generic message. The
+`except Exception: pass` path discarded the specific rejection reason, so an
+invalid JD report, a missing Story 4 marker, and an over-150-word Story 5 draft
+were indistinguishable to a caller. Failures now name the failing stage, reuse
+the accepted guardrail and validator reasons, keep the accepted value-free
+`GeminiBoundaryError` for provider failures, and still raise outside the
+exception handler so no private exception context or source content is chained.
+`__context__` and `__cause__` remain value-free.
+
+Second, the orchestrator imported CrewAI before the agents package applied the
+established telemetry policy, so CrewAI constructed its telemetry exporter and
+process-exit flush handler. The policy now also lives in
+`job_hunt_assistant/__init__.py`, which every entry point imports before
+CrewAI, and a subprocess test proves telemetry stays disabled even when the
+flag is absent from the environment. The accepted
+`job_hunt_assistant/agents/__init__.py` is unchanged.
+
+Nine new offline tests cover stage ordering, candidate evidence occupying only
+its own accepted source region, Story 4 marker exposure, the Story 5
+149/150-word boundary, upstream-draft authority limits, failure-stage
+attribution, absence of external-action capability, and telemetry disablement.
+Mutation checks confirmed that the new assertions fail when the telemetry
+policy, the dependency graph, the source-region mapping, or the failure
+attribution is reverted. The 271 accepted Story 1-5 tests are unchanged and
+remain green.
+
+No live Gemini call, application submission, message/email, agency contact,
+external-system modification, or history persistence occurred. Credentials were
+not inspected; cloud, billing, IAM, policy, and authentication defaults are
+unchanged. Stories 3, 4, and 5 live gates remain OPEN and unwaived. Story 6
+remains offline evidence only and is not live-accepted.
+
+Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
+**317 passed, 978 warnings in 28.65s** (271 accepted tests unchanged plus 46
+Story 6 tests); `python -m compileall job_hunt_assistant tests` exited 0.
