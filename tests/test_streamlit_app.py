@@ -887,3 +887,23 @@ def test_mode_switch_clears_previous_mode_state(
     assert at.session_state["generated_results"] == {}
     assert at.session_state["persisted_artifacts"] == {}
     assert not list((directory / "cover_letters").glob("*.txt"))
+
+def test_all_reviewer_actions_use_native_primary_button_type() -> None:
+    """Keep the approved blue action hierarchy on native Streamlit controls."""
+    source_path = (
+        Path(__file__).parents[1]
+        / "job_hunt_assistant"
+        / "streamlit_app.py"
+    )
+    source = source_path.read_text(encoding="utf-8")
+
+    assert source.count('type="primary"') == 7
+    for key in (
+        'download_cover::',
+        'download_summary::',
+        'download_analysis::',
+        'download_outreach::',
+    ):
+        key_position = source.index(key)
+        primary_position = source.index('type="primary"', key_position)
+        assert primary_position - key_position < 100

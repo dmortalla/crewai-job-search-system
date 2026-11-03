@@ -449,6 +449,7 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
                 file_name=_download_name("cover_letter", draft.job_id),
                 mime="text/plain",
                 key=f"download_cover::{draft.job_id}",
+                type="primary",
             )
         with second:
             st.download_button(
@@ -457,6 +458,7 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
                 file_name=_download_name("resume_summary", draft.job_id),
                 mime="text/plain",
                 key=f"download_summary::{draft.job_id}",
+                type="primary",
             )
         with third:
             st.download_button(
@@ -465,6 +467,7 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
                 file_name=_download_name("jd_analysis", draft.job_id),
                 mime="text/plain",
                 key=f"download_analysis::{draft.job_id}",
+                type="primary",
             )
         with fourth:
             st.download_button(
@@ -473,6 +476,7 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
                 file_name=_download_name("outreach_draft", draft.job_id),
                 mime="text/plain",
                 key=f"download_outreach::{draft.job_id}",
+                type="primary",
             )
 
 
