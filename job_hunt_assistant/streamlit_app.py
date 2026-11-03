@@ -433,6 +433,7 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
             if st.button(
                 SAVE_LABEL,
                 key=f"save::{draft.job_id}",
+                type="primary",
                 help=(
                     "Persists the cover letter and adds one "
                     "application-preparation record. It does not apply, "
@@ -531,51 +532,6 @@ def _job_search_block(mode: str) -> None:
 def main() -> None:
     """Render the reviewer-facing application."""
     st.set_page_config(page_title=APP_TITLE, page_icon=":mag_right:", layout="wide")
-
-    # STORY 8 ACTION HIERARCHY: trusted static presentation CSS only.
-    st.markdown(
-        """
-        <style>
-        div[data-testid="stButton"] > button {
-            background-color: #2563EB !important;
-            border-color: #2563EB !important;
-            color: #FFFFFF !important;
-            font-weight: 600;
-        }
-        div[data-testid="stButton"] > button:hover:not(:disabled) {
-            background-color: #1D4ED8 !important;
-            border-color: #1D4ED8 !important;
-            color: #FFFFFF !important;
-        }
-        div[data-testid="stButton"] > button:focus-visible {
-            outline: 2px solid #60A5FA !important;
-            outline-offset: 2px;
-        }
-        div[data-testid="stButton"] > button:disabled {
-            background-color: #1E3A5F !important;
-            border-color: #31577F !important;
-            color: #9CA3AF !important;
-            opacity: 1;
-        }
-        div[data-testid="stDownloadButton"] > button {
-            background-color: transparent !important;
-            border-color: #3B82F6 !important;
-            color: #60A5FA !important;
-            font-weight: 500;
-        }
-        div[data-testid="stDownloadButton"] > button:hover {
-            background-color: rgba(37, 99, 235, 0.14) !important;
-            border-color: #60A5FA !important;
-            color: #93C5FD !important;
-        }
-        div[data-testid="stDownloadButton"] > button:focus-visible {
-            outline: 2px solid #60A5FA !important;
-            outline-offset: 2px;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
     st.title(APP_TITLE)
     st.caption(APP_SUBTITLE)
     _reviewer_guidance()
