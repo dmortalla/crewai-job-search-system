@@ -516,6 +516,7 @@ def _job_search_block(mode: str) -> None:
     if st.button(
         SEARCH_LABEL,
         key="search::run",
+        type="primary",
         help="Retrieves up to five announcements for the selected mode.",
     ):
         _search(mode=mode, keyword=phrase, location=place)
@@ -598,6 +599,7 @@ def main() -> None:
         if st.button(
             GENERATE_LABEL,
             key="generate::run",
+            type="primary",
             disabled=not selected,
             help=(
                 "Builds the accepted three-agent workflow for each selected "
