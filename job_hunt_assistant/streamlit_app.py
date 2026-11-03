@@ -515,9 +515,9 @@ def _job_search_block(mode: str) -> None:
     """
     keyword, location = st.columns(2)
     with keyword:
-        phrase = st.text_input("Keyword", key="keyword", placeholder="analyst")
+        phrase = st.text_input("Keyword", value="analyst", key="keyword")
     with location:
-        place = st.text_input("Location", key="location", placeholder="remote")
+        place = st.text_input("Location", value="remote", key="location")
     if st.button(
         SEARCH_LABEL,
         key="search::run",

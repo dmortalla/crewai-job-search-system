@@ -907,3 +907,10 @@ def test_all_reviewer_actions_use_native_primary_button_type() -> None:
         key_position = source.index(key)
         primary_position = source.index('type="primary"', key_position)
         assert primary_position - key_position < 100
+
+def test_search_inputs_expose_real_editable_defaults() -> None:
+    """Expose genuine search defaults instead of misleading placeholders."""
+    at = _app_run()
+
+    assert at.text_input(key="keyword").value == "analyst"
+    assert at.text_input(key="location").value == "remote"
