@@ -6,8 +6,8 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 8: Reviewer-facing Streamlit application with deterministic and
-explicit live execution modes.
+Story 9: Local-only Windows Credential Manager launch boundary for the
+reviewer application (offline implementation).
 
 ## Verified Complete
 
@@ -29,6 +29,8 @@ explicit live execution modes.
 - Application-preparation history and cover-letter artifact persistence verified offline.
 - Reviewer-facing Streamlit application implemented with deterministic and
   explicit live execution modes, tested through Streamlit's own harness.
+- Local-only Windows Credential Manager launch boundary implemented with a
+  fake-seamed deterministic suite and no real credential access.
 
 ## Implementation Status
 
@@ -43,7 +45,8 @@ explicit live execution modes.
 | Persistence | Implemented; deterministic local artifact and history persistence verified offline |
 | Streamlit UI | Implemented; deterministic and live presentation, review, save, download, and history surfaces tested offline |
 | Downloads and history | Implemented: downloads from the interface plus preparation history display |
-| Automated quality gates | Story 8 extends accepted Story 1-7 offline gates |
+| Local Windows credential launch | Implemented; deterministic fake-seamed boundary; live start verification pending |
+| Automated quality gates | Story 9 extends accepted Stories 1-8 offline gates |
 | Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
 | Live Gemini verification | Stories 3, 4, 5, and 6 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
 | Live Messaging verification | Deterministic independent acceptance PASS; live semantic gate OPEN/unwaived |
@@ -973,3 +976,82 @@ Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
 new Story 8 tests); `python -m compileall job_hunt_assistant tests` exited 0.
 Only the new interface, its tests, and these two status/requirements documents
 belong to the focused local commit `feat: add reviewer streamlit application`.
+
+## Story 9 Local Windows Credential Manager Launch Boundary
+
+Story 9 started on clean `main` at
+`eb66d2ef4a375ca7ade0e6507ecb5689083d1f7a`
+(`fix: expose real streamlit search defaults`). Accepted Story 1-8 business
+behavior, dependencies, lockfile, ignore rules, authentication defaults, and
+the portable environment-variable path are unchanged. The only accepted file
+touched is `tests/conftest.py`, which adds an autouse guard so no test can ever
+read the developer's real stored credential; it mirrors the established
+live-network guard and changed no test behavior.
+
+Purpose and scope: this is a local, developer-only launch boundary for the
+reviewer application, implemented additively so `utils/config.py` and
+`utils/usajobs_api.py` are untouched. Windows Credential Manager is never a
+dependency of the core application, the reviewer interface, or deterministic
+reviewer mode, which still requires no credential. Portable live configuration
+through environment variables remains fully supported for other users and any
+deployment, and missing credentials fail closed.
+
+`utils/windows_credentials.py` isolates the Windows platform code. It reads
+one Generic credential through `win32cred.CredRead`, using the pywin32
+interface that is already present on Windows in the locked environment, so no
+new dependency was added. The module is import-safe on every platform; the
+Windows interface loads only when a read is requested, and the single
+interface seam is replaced by fakes in tests. A blob that carries no usable
+text, including one that holds only a NUL terminator or control characters,
+fails closed rather than returning a usable secret. Blobs holding NUL bytes
+decode as UTF-16 and otherwise as UTF-8. `cmdkey` is not used because it
+cannot retrieve secret values.
+
+`launch_windows.py` is the local launch boundary. It takes USAJOBS_USER_AGENT
+from the existing process configuration boundary, reads the approved target
+`crewai-job-search-system/usajobs-api-key`, validates both values with the
+accepted `Configuration.validate_usajobs()` contract, and then executes
+`streamlit run streamlit_app.py` as a child process whose environment carries
+exactly those two values. The parent process environment, project files, and
+persistent Windows user or machine environment are never modified, and a
+stored secret reaches no exception, log line, message, or repository file.
+`--help` inspects usage without reading anything, an unusable boundary reports
+one sanitized line and exits with status two, and unsupported arguments fail
+before any retrieval. Encryption of the secret at rest is provided by Windows
+Credential Manager itself, so the boundary adds no storage and no third-party
+key service.
+
+Deterministic evidence: `tests/test_windows_credentials.py` adds 22 tests and
+`tests/test_launch_windows.py` adds 19, all driven by fakes. They cover
+retrieval success for UTF-16 and UTF-8 blobs and terminator handling, the
+approved target constant, missing target, access and session failures,
+unexpected Windows errors, an absent interface with portable guidance, unusable
+blobs, invalid target input, secret-free failure text rendered as a traceback,
+environment absence, import safety, missing and blank user agent, child
+environment isolation with an unchanged parent and unchanged `os.environ`, the
+accepted application entry point, retention of portable env-var configuration
+through the accepted contract, launch failure reporting, inspection-only help,
+unsupported arguments, and reviewer-interface independence. Mutation checks
+confirmed the assertions fail when already-generated or already-saved guards
+are reverted, and the security review of the diff found no credential value,
+no secret in any message, and no persistent environment write.
+
+Limitations: the boundary supports one developer key per approved target and
+documented encodings, does not cover Gemini credentials or deployment secret
+delivery, and opens no persistent session beyond the child process lifetime.
+Live verification remains open: starting the application from Credential
+Manager data and completing a live USAJobs search was not attempted, so this
+story is not live-accepted. Stories 3, 4, 5, and 6 live semantic gates remain
+OPEN and unwaived.
+
+No live Gemini or USAJobs call, application submission, message or email send,
+agency or employer contact, external-system modification, credential read,
+credential write, or cloud, billing, IAM, policy, or authentication-default
+change occurred. No secret was printed, logged, displayed, or persisted.
+
+Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
+**443 passed, 1013 warnings in 63.06s** (402 accepted tests unchanged plus 41
+new Story 9 tests); `python -m compileall job_hunt_assistant tests` exited 0.
+Only the two new local boundary modules, their two test files, the conftest
+guard, and these three status/requirements/architecture documents belong to
+the focused local commit `feat: add local windows credential launch boundary`.

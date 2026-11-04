@@ -29,3 +29,25 @@ def block_live_http(monkeypatch):
     monkeypatch.setattr(
         socket.socket, "connect_ex", guard_socket(socket.socket.connect_ex)
     )
+
+
+@pytest.fixture(autouse=True)
+def block_real_credential_reads(monkeypatch):
+    """Prevent any test from reading the developer's real stored secret.
+
+    The local Windows credential boundary is tested with fakes only, so the
+    installed Windows interface is replaced for every test, mirroring the
+    established live-network guard. Nothing is recorded or read.
+    """
+    try:
+        import win32cred
+    except (ImportError, AttributeError, OSError):
+        return
+
+    def blocked(*args, **kwargs):
+        pytest.fail("Ordinary tests must not read real stored credentials.")
+
+    monkeypatch.setattr(win32cred, "CredRead", blocked, raising=False)
+    monkeypatch.setattr(win32cred, "CredWrite", blocked, raising=False)
+    monkeypatch.setattr(win32cred, "CredDelete", blocked, raising=False)
+    monkeypatch.setattr(win32cred, "CredEnumerate", blocked, raising=False)

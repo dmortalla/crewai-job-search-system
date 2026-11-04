@@ -45,6 +45,7 @@ silently replace source requirements.
 | E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts plus Story 7 records and Story 8 wording describe preparation only; no apply, submit, or send control exists in the interface |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
+| E-017 | Provide an optional local-only Windows Credential Manager launch boundary for the developer | Implemented with a fake-seamed deterministic suite; never a core dependency; live start verification pending |
 
 ## Evidence Policy
 
@@ -248,6 +249,42 @@ privacy, credential absence, accepted-seam usage, synthetic provenance, and the
 repository privacy boundary. Live USAJobs and Gemini behavior is mocked until
 independent integration acceptance, and no application, message, contact, or
 external action resulted from this story.
+
+Story 9 implementation evidence (E-017, local-only development boundary):
+`utils/windows_credentials.py` reads one Windows Generic credential through the
+pywin32 interface that is already present on Windows in the locked
+environment, so no new dependency was added; the module is import-safe on every
+platform and the Windows interface is loaded only when a read is requested.
+`launch_windows.py` takes USAJOBS_USER_AGENT from the existing process
+configuration boundary, reads the approved target
+`crewai-job-search-system/usajobs-api-key`, validates both values with the
+accepted `Configuration.validate_usajobs()` contract unchanged, and starts
+`streamlit run streamlit_app.py` in a child process that receives the two
+values. The parent process environment, project files, and persistent Windows
+user or machine environment are never modified, and a stored secret never
+reaches an exception, a log line, or a repository file. Encryption of the
+secret at rest is provided by Windows Credential Manager itself; the boundary
+adds no storage. Deterministic reviewer mode and the core application never
+import either module, so Credential Manager is never a mandatory dependency.
+Blobs that carry no usable text (including a terminator-only blob) fail closed,
+and failure messages name the target, the involved environment variable, or a
+Windows error number, never secret material. The stored blob is decoded from
+UTF-16 when it holds NUL bytes and from UTF-8 otherwise, and `cmdkey` is not
+used to retrieve secrets because it cannot. Config file evidence:
+`tests/test_windows_credentials.py` and `tests/test_launch_windows.py` use
+fakes for the Windows interface and replace the process spawn, so the real
+Credential Manager and the developer's stored key are never read; installed
+guards also prevent real credential reads. Covered: retrieval success for
+UTF-16 and UTF-8 blobs, terminator handling, the approved target constant,
+missing target, access and session failures, unexpected Windows errors, absent
+interface with portable guidance, unusable blobs, invalid target input,
+secret-free failure text, import safety, missing and blank user agent,
+child-environment isolation with an unchanged parent and process environment,
+accepted-application entry point, portable env-var configuration retention,
+launch failure reporting, inspection-only help, unsupported arguments, and
+reviewer-interface independence. Live verification remains open: starting the
+application from Credential Manager data and completing a live USAJobs search
+was not attempted.
 
 ## Deferred Product Scope
 

@@ -26,8 +26,24 @@ Generated materials -> human review -> downloads and application history
 - utils/usajobs_api.py owns USAJobs retrieval and response validation.
 - utils/config.py owns environment and configuration validation.
 - utils/tracking.py owns application-preparation history and artifacts.
+- utils/windows_credentials.py owns one local Windows Credential Manager read.
+- launch_windows.py owns the local Windows launch boundary for the developer.
 
 Authoritative business logic remains outside the Streamlit layer.
+
+## Local Developer Credential Boundary
+
+Windows Credential Manager is an optional, local-only, developer convenience.
+`utils/windows_credentials.py` reads one Generic credential, and
+`launch_windows.py` starts the reviewer application in a child process whose
+environment carries the validated values. The parent process environment,
+project files, and persistent Windows user or machine environment are never
+modified, and a stored secret never reaches a message, log, or repository file.
+
+This boundary is never a dependency of the core application, the reviewer
+interface, or deterministic reviewer mode. Portable live configuration through
+environment variables remains the supported path for other users and any
+deployment, and missing credentials always fail closed.
 
 ## Trust and Authority
 
