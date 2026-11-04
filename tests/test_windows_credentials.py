@@ -15,6 +15,7 @@ from job_hunt_assistant.utils import windows_credentials
 APPROVED_TARGET = "crewai-job-search-system/usajobs-api-key"
 OTHER_TARGET = "other-app/other-key"
 SYNTHETIC_KEY = "synthetic-credential-fixture-not-a-real-key"
+USER_AGENT_PLACEHOLDER = "synthetic-reviewer-agent"
 
 
 class _SyntheticWindowsError(BaseException):
@@ -222,3 +223,105 @@ def test_boundary_import_is_side_effect_free():
     assert windows_credentials.CREDENTIAL_TARGET == APPROVED_TARGET
     for forbidden in ("requests", "httpx", "socket", "urllib", "subprocess"):
         assert not hasattr(windows_credentials, forbidden)
+
+
+def test_platform_interface_isolated_and_faked(boundary):
+    """The interface seam is the only platform-specific surface in the module."""
+    assert callable(boundary.read)
+    assert boundary.calls == []
+    # The adapter never imports network or process-launch machinery.
+    for forbidden in ("requests", "httpx", "socket", "subprocess", "urllib"):
+        assert not hasattr(windows_credentials, forbidden)
+
+
+def test_real_interface_uses_the_production_generic_type_constant():
+    """The production interface reports the real Generic credential type.
+
+    Only the interface record is inspected: no credential is read, written, or
+    enumerated, so the real stored secret is never touched.
+    """
+    import win32cred
+
+    interface = windows_credentials._interface()
+    if interface is None:
+        pytest.skip("The Windows credential interface is unavailable here.")
+    assert interface.generic_type == win32cred.CRED_TYPE_GENERIC == 1
+    import pywintypes
+
+    assert interface.credential_error is pywintypes.error
+    assert callable(interface.read)
+
+
+def test_str_blob_receives_the_same_validation_as_a_bytes_blob(boundary):
+    """A text blob is validated exactly like a raw bytes blob."""
+    for unusable in ("", "\x00", "key\nwith-newline", "key\ttabbed", 7):
+        boundary.record = {"CredentialBlob": unusable}
+        with pytest.raises(windows_credentials.WindowsCredentialError) as caught:
+            windows_credentials.read_generic_credential()
+        rendered = "".join(traceback.format_exception(caught.value)).lower()
+        assert "re-create" in rendered
+        assert SYNTHETIC_KEY.lower() not in rendered
+
+
+def test_whitespace_only_blob_is_returned_and_rejected_by_the_contract(boundary):
+    """The adapter returns text; the accepted contract rejects unusable text.
+
+    Whitespace is not a control character, so the boundary returns it and
+    ``Configuration.validate_usajobs()`` remains authoritative.
+    """
+    from job_hunt_assistant.utils.config import (
+        Configuration,
+        ConfigurationError,
+    )
+
+    boundary.record = {"CredentialBlob": "   "}
+    returned = windows_credentials.read_generic_credential()
+    assert returned == "   "
+    assert windows_credentials._validated_secret(returned) == "   "
+    with pytest.raises(windows_credentials.WindowsCredentialError):
+        windows_credentials._validated_secret(returned + "\x00\x00")
+    with pytest.raises(windows_credentials.WindowsCredentialError):
+        windows_credentials._validated_secret("\x00")
+    with pytest.raises(ConfigurationError):
+        Configuration(
+            usajobs_api_key=returned, usajobs_user_agent=USER_AGENT_PLACEHOLDER
+        ).validate_usajobs()
+
+
+def test_str_blob_success_still_strips_the_terminator(boundary):
+    """A usable text blob is returned with its terminator removed."""
+    boundary.record = {"CredentialBlob": SYNTHETIC_KEY + "\x00"}
+    assert windows_credentials.read_generic_credential() == SYNTHETIC_KEY
+
+
+def test_unexpected_interface_exception_is_sanitized(boundary):
+    """A non-Windows interface failure cannot leak its original message."""
+    secret_shaped = f"interface blew up while holding {SYNTHETIC_KEY}"
+
+    def broken_read(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise TypeError(secret_shaped)
+
+    interface = windows_credentials._CredentialInterface(
+        read=broken_read,
+        credential_error=_SyntheticWindowsError,
+        generic_type=11,
+    )
+    boundary_module = windows_credentials
+    boundary_module._interface = lambda: interface  # type: ignore[assignment]
+    try:
+        with pytest.raises(windows_credentials.WindowsCredentialError) as caught:
+            windows_credentials.read_generic_credential()
+    finally:
+        del boundary_module._interface
+    message = str(caught.value)
+    assert APPROVED_TARGET in message
+    assert secret_shaped not in message
+    assert SYNTHETIC_KEY not in message
+    assert "TypeError" not in message
+
+
+def test_keyboard_interrupt_is_not_swallowed(boundary):
+    """An operator interruption still propagates out of the boundary."""
+    boundary.error = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        windows_credentials.read_generic_credential()

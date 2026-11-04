@@ -255,10 +255,13 @@ Story 9 implementation evidence (E-017, local-only development boundary):
 pywin32 interface that is already present on Windows in the locked
 environment, so no new dependency was added; the module is import-safe on every
 platform and the Windows interface is loaded only when a read is requested.
-`launch_windows.py` takes USAJOBS_USER_AGENT from the existing process
-configuration boundary, reads the approved target
-`crewai-job-search-system/usajobs-api-key`, validates both values with the
-accepted `Configuration.validate_usajobs()` contract unchanged, and starts
+`launch_windows.py` requires USAJOBS_USER_AGENT to already be configured in
+the process environment (on this developer machine a Windows user environment
+variable provisioned separately from Credential Manager), never creates or
+modifies it, and fails closed when it is absent, blank, or unusable. It reads
+the approved target `crewai-job-search-system/usajobs-api-key`, validates both
+values with the accepted `Configuration.validate_usajobs()` contract
+unchanged, and starts
 `streamlit run streamlit_app.py` in a child process that receives the two
 values. The parent process environment, project files, and persistent Windows
 user or machine environment are never modified, and a stored secret never
@@ -271,10 +274,11 @@ and failure messages name the target, the involved environment variable, or a
 Windows error number, never secret material. The stored blob is decoded from
 UTF-16 when it holds NUL bytes and from UTF-8 otherwise, and `cmdkey` is not
 used to retrieve secrets because it cannot. Config file evidence:
-`tests/test_windows_credentials.py` and `tests/test_launch_windows.py` use
-fakes for the Windows interface and replace the process spawn, so the real
-Credential Manager and the developer's stored key are never read; installed
-guards also prevent real credential reads. Covered: retrieval success for
+`tests/test_windows_credentials.py` (29 tests) and `tests/test_launch_windows.py`
+(30 tests) use fakes for the Windows interface and replace the process spawn,
+so the real Credential Manager and the developer's stored key are never read;
+installed guards also prevent real credential reads. Module execution is
+exercised through the documented `python -m` entry point with every seam faked. Covered: retrieval success for
 UTF-16 and UTF-8 blobs, terminator handling, the approved target constant,
 missing target, access and session failures, unexpected Windows errors, absent
 interface with portable guidance, unusable blobs, invalid target input,

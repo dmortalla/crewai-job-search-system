@@ -66,6 +66,35 @@ def _interface() -> _CredentialInterface | None:
     )
 
 
+def _validated_secret(text: str) -> str:
+    """Return one decoded secret after removing an interface terminator.
+
+    Args:
+        text: Decoded credential text as the interface returned it.
+
+    Returns:
+        The stored secret with a single trailing NUL terminator removed.
+        Remaining control characters are rejected later by the configuration
+        boundary, which stays authoritative for request safety.
+
+    Raises:
+        WindowsCredentialError: The decoded value is empty or holds control
+            characters, so it cannot be a usable key. The message never
+            contains the value.
+    """
+    usable = text[:-1] if text.endswith("\x00") else text
+    if not usable or any(
+        ord(character) < 32 or ord(character) == 127 for character in usable
+    ):
+        # Secret material is plain text. A terminator-only blob, or one
+        # holding control characters, cannot be a usable key.
+        raise WindowsCredentialError(
+            "The stored credential holds no usable secret data. Re-create "
+            "the credential entry holding the key as plain text."
+        )
+    return usable
+
+
 def _decode_blob(blob: bytes) -> str:
     """Decode one stored credential blob into usable text.
 
@@ -74,12 +103,12 @@ def _decode_blob(blob: bytes) -> str:
 
     Returns:
         The stored secret exactly as encoded, with a single trailing NUL
-        terminator removed when the interface added one. Remaining control
-        characters are rejected later by the configuration boundary.
+        terminator removed when the interface added one.
 
     Raises:
         WindowsCredentialError: The blob is empty or cannot be decoded as
-            UTF-16 or UTF-8 text. The message never contains the bytes.
+            UTF-16 or UTF-8 text into a usable secret. The message never
+            contains the bytes.
     """
     if not blob:
         raise WindowsCredentialError(
@@ -95,16 +124,7 @@ def _decode_blob(blob: bytes) -> str:
             text = blob.decode(encoding)
         except UnicodeDecodeError:
             continue
-        usable = text[:-1] if text.endswith("\x00") else text
-        if not usable or any(
-            ord(character) < 32 or ord(character) == 127
-            for character in usable
-        ):
-            # Secret material is plain text. A terminator-only blob, or one
-            # holding control characters, cannot be a usable key. The
-            # configuration boundary remains authoritative for request safety.
-            continue
-        return usable
+        return _validated_secret(text)
     raise WindowsCredentialError(
         "The stored credential holds no usable secret data. Re-create the "
         "credential entry holding the key as plain text."
@@ -162,7 +182,9 @@ def read_generic_credential(target: str = CREDENTIAL_TARGET) -> str:
         ValueError: The requested target is empty or not text.
         WindowsCredentialError: Windows Credential Manager is unavailable,
             the target does not exist, the read failed, or the stored value
-            cannot be decoded safely.
+            cannot be decoded safely. An unexpected interface failure is
+            reported without its original message, so no provider or secret
+            text can reach the caller.
     """
     if not isinstance(target, str) or not target.strip():
         raise ValueError("Provide the Credential Manager target name to read.")
@@ -180,6 +202,11 @@ def read_generic_credential(target: str = CREDENTIAL_TARGET) -> str:
         _read_failed(target, getattr(error, "winerror", None))
     except OSError as error:
         _read_failed(target, getattr(error, "winerror", None))
+    except Exception:
+        # An unexpected interface failure must never leak its message, which
+        # could carry provider or secret-bearing text. The operator still
+        # receives the target and the repair action.
+        _read_failed(target, None)
     if not isinstance(record, dict):
         raise WindowsCredentialError(
             "Windows Credential Manager returned an unexpected record shape; "
@@ -189,7 +216,7 @@ def read_generic_credential(target: str = CREDENTIAL_TARGET) -> str:
     if isinstance(blob, bytes):
         return _decode_blob(blob)
     if isinstance(blob, str):
-        return blob[:-1] if blob.endswith("\x00") else blob
+        return _validated_secret(blob)
     raise WindowsCredentialError(
         "Windows Credential Manager returned an unsupported secret type; "
         "re-create the credential entry holding the key as plain text."

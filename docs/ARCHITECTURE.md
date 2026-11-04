@@ -36,9 +36,13 @@ Authoritative business logic remains outside the Streamlit layer.
 Windows Credential Manager is an optional, local-only, developer convenience.
 `utils/windows_credentials.py` reads one Generic credential, and
 `launch_windows.py` starts the reviewer application in a child process whose
-environment carries the validated values. The parent process environment,
-project files, and persistent Windows user or machine environment are never
-modified, and a stored secret never reaches a message, log, or repository file.
+environment carries the validated values. The launcher requires
+USAJOBS_USER_AGENT to already exist in the process environment and never
+creates or modifies it. The parent process environment, project files, and
+persistent Windows user or machine environment are never modified, and a
+stored secret never reaches a message, log, or repository file. The
+documented start command is
+`python -m job_hunt_assistant.launch_windows`.
 
 This boundary is never a dependency of the core application, the reviewer
 interface, or deterministic reviewer mode. Portable live configuration through

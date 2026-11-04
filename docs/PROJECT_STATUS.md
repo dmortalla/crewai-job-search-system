@@ -1007,8 +1007,11 @@ fails closed rather than returning a usable secret. Blobs holding NUL bytes
 decode as UTF-16 and otherwise as UTF-8. `cmdkey` is not used because it
 cannot retrieve secret values.
 
-`launch_windows.py` is the local launch boundary. It takes USAJOBS_USER_AGENT
-from the existing process configuration boundary, reads the approved target
+`launch_windows.py` is the local launch boundary. It requires USAJOBS_USER_AGENT
+to already be configured in the process environment (on this developer machine
+a Windows user environment variable provisioned separately from Credential
+Manager); it never creates, modifies, or provisions that variable and fails
+closed when it is absent, blank, or unusable. It then reads the approved target
 `crewai-job-search-system/usajobs-api-key`, validates both values with the
 accepted `Configuration.validate_usajobs()` contract, and then executes
 `streamlit run streamlit_app.py` as a child process whose environment carries
@@ -1021,8 +1024,8 @@ before any retrieval. Encryption of the secret at rest is provided by Windows
 Credential Manager itself, so the boundary adds no storage and no third-party
 key service.
 
-Deterministic evidence: `tests/test_windows_credentials.py` adds 22 tests and
-`tests/test_launch_windows.py` adds 19, all driven by fakes. They cover
+Deterministic evidence: `tests/test_windows_credentials.py` adds 29 tests and
+`tests/test_launch_windows.py` adds 30, all driven by fakes. They cover
 retrieval success for UTF-16 and UTF-8 blobs and terminator handling, the
 approved target constant, missing target, access and session failures,
 unexpected Windows errors, an absent interface with portable guidance, unusable
@@ -1031,10 +1034,22 @@ environment absence, import safety, missing and blank user agent, child
 environment isolation with an unchanged parent and unchanged `os.environ`, the
 accepted application entry point, retention of portable env-var configuration
 through the accepted contract, launch failure reporting, inspection-only help,
-unsupported arguments, and reviewer-interface independence. Mutation checks
-confirmed the assertions fail when already-generated or already-saved guards
-are reverted, and the security review of the diff found no credential value,
-no secret in any message, and no persistent environment write.
+unsupported arguments, reviewer-interface independence, and module execution
+through the documented `python -m` entry point with every seam faked.
+
+Mutation evidence covers only the mutations actually executed in this repair
+cycle, each reverted and byte-verified afterwards: removing the UTF-16
+encoding refinement failed three retrieval tests, removing the fail-closed
+control-character and terminator validation failed two, removing the accepted
+`validate_usajobs()` call from the launcher failed the new validation-contract
+regressions, making the launcher mutate `os.environ` failed two
+non-interference tests, and echoing interface state in a failure message failed
+two sanitization tests. Not every branch is mutation-covered: the encoding
+preference for non-ASCII secrets, the Windows-specific access and session error
+texts, and real Credential Manager behaviour remain untested assumptions that
+only live verification can confirm. The security review of the diff found no
+credential value, no secret in any message, and no persistent environment
+write.
 
 Limitations: the boundary supports one developer key per approved target and
 documented encodings, does not cover Gemini credentials or deployment secret

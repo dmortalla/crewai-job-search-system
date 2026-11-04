@@ -216,3 +216,7 @@ def main() -> int:
     except (WindowsCredentialError, ConfigurationError, LaunchError) as error:
         print(f"Local launch unavailable: {error}", file=sys.stderr)
         return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
