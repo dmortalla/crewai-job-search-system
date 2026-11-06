@@ -1113,23 +1113,45 @@ Residual cleanup evidence:
   is observed and refused.
 - Nothing was pushed and no release was published.
 
-Historical transient failure classification (R-6): the ignored `.pytest_cache`
-record contains `test_generation_does_not_persist_and_save_is_explicit`, a test
-identifier that never existed on any git reference according to `git log -S`,
-so it existed only as an intermediate working-tree test during Story 8
-candidate development. Git history contains no committed failure for that
-identifier, and the ignored pytest cache stores only failing identifiers, not
-failure messages. Reproduction: a temporary in-repository probe restored a
-module seam with `monkeypatch.undo()` and then performed a persistence call,
-which deterministically wrote a cover-letter artifact into the tracked
-repository layout, exactly the mechanism the intermediate test relied on and
-then undid. Classification: a transient development-state failure of that
-intermediate, never-committed test body. It is not a reproducible regression:
-the accepted replacements, `test_generation_does_not_persist_implicitly` and
-`test_one_explicit_save_writes_one_record_and_one_artifact`, passed three
-consecutive runs during this cleanup, the full suite is green, and no Story 8
-implementation change was made. The historical session environment and process
-state were not verified, so no further root-cause claim is made.
+Historical transient failure classification (R-6).
+
+Established facts. The ignored `.pytest_cache` record contains the failing
+identifier `test_generation_does_not_persist_and_save_is_explicit`. That
+identifier appears in no committed test code: `git log -S` reports no git
+reference containing it, so it existed only in the working tree while the
+Story 8 candidate was being developed. The ignored cache stores failing
+identifiers only and never diagnostics, so the historical failure message is
+not available in this repository. The accepted Story 8 replacement tests for
+the same behavior are `test_generation_does_not_persist_implicitly` and
+`test_one_explicit_save_writes_one_record_and_one_artifact`, and they pass;
+the current full suite passes. No Story 8 implementation change was made
+during the cleanup.
+
+Builder-reported evidence. A temporary in-repository probe installed
+`monkeypatch.undo()` on a module seam and then performed a persistence call,
+after which a cover-letter artifact appeared in the gitignored runtime data
+layout under `job_hunt_assistant/data`. That probe demonstrates one possible
+mechanism for such a failure; it is not evidence about the recorded failure's
+cause. The probe and the artifact it created were removed. The claim that the
+replacement tests passed three consecutive runs during the cleanup, like every
+statement above about run sequences, is Builder-reported rather than
+independently established. Because that probe wrote into the ignored runtime
+data layout, the layout's modification time reflects the probe and does not
+establish the historical cause.
+
+Unverified. The original intermediate test's exact failure mode, its
+historical environment and process state, and whether the reproduced
+mechanism caused the recorded failure remain unverified.
+
+Classification. The historical root cause is INCONCLUSIVE. This evidence
+establishes only that the recorded failure belongs to a test that was never
+committed, that its body is absent from the accepted suite, that the accepted
+replacement tests pass, that the current full suite passes, that no Story 8
+implementation change was made during the cleanup, and that no reproducible
+regression was found in the accepted Story 8 tests as they exist today.
+Concluding that the historical failure was itself transient, or that the
+reproduced mechanism caused it, would exceed this evidence. No further
+root-cause claim is made.
 
 Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
 **461 passed, 1014 warnings** (402 accepted tests unchanged plus 59 Story 9
