@@ -73,14 +73,16 @@ def _validated_secret(text: str) -> str:
         text: Decoded credential text as the interface returned it.
 
     Returns:
-        The stored secret with a single trailing NUL terminator removed.
-        Remaining control characters are rejected later by the configuration
-        boundary, which stays authoritative for request safety.
+        The stored secret with a single trailing NUL terminator removed. The
+        value is validated here: an empty result, or one holding a control
+        character, is never released. Whitespace is not a control character
+        and is returned unchanged.
 
     Raises:
         WindowsCredentialError: The decoded value is empty or holds control
             characters, so it cannot be a usable key. The message never
-            contains the value.
+            contains the value. The accepted configuration contract remains
+            an independent downstream check for request safety.
     """
     usable = text[:-1] if text.endswith("\x00") else text
     if not usable or any(

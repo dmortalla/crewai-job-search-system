@@ -1070,3 +1070,69 @@ new Story 9 tests); `python -m compileall job_hunt_assistant tests` exited 0.
 Only the two new local boundary modules, their two test files, the conftest
 guard, and these three status/requirements/architecture documents belong to
 the focused local commit `feat: add local windows credential launch boundary`.
+
+## Story 9 Residual Cleanup and Security Incident Record
+
+Security incident record: during Story 9 verification a real launcher was
+executed without authorization, which read the stored credential and started a
+real Streamlit server process on port 8501. The process was terminated and the
+port verified closed, nothing was persisted, and the server never received a
+search request. The project owner acknowledged this incident and approved
+option A, offline residual cleanup only. The historical process state was not
+fully verified and the incident is not classified as harmless: only the facts
+above are recorded. No credential was written to a file or persistent
+environment storage, and no live provider request was made.
+
+Offline residual cleanup addressed four non-blocking acceptance findings
+without changing accepted Stories 1-8 or Story 9 behavior. The launcher,
+credential adapter, reviewer interface, orchestration, tracking, and
+configuration modules are unchanged in behavior: the launcher change is the
+documented entry point statement, the adapter change is a docstring correction,
+and the remaining changes are test and documentation files.
+
+Residual cleanup evidence:
+
+- Documentation counts now match collected evidence. The launcher test module
+  collected 29 tests at the accepted baseline, so the recorded count of 30 was
+  inaccurate there; the new runpy hermeticity test makes 30 collected, so the
+  records now match the evidence. The credential adapter module collects 29,
+  the Story 9 boundary collects 59 together, and the full suite collects 461.
+- The stale `_validated_secret()` docstring now describes the actual behavior:
+  this boundary itself rejects an empty result or control characters after
+  terminator removal, whitespace is not a control character and is returned
+  unchanged, and the accepted configuration contract remains an independent
+  downstream check. Runtime behavior was verified unchanged.
+- The test boundary is now hermetic for fresh runpy-executed launcher
+  instances, which define their own process seam and previously bypassed the
+  instance-level guard. The autouse boundary now also refuses any subprocess
+  command that would start the real Streamlit application and refuses the
+  credential release seam by default, so a forgotten fake cannot start a real
+  server or read a real stored secret. A separate child interpreter answering
+  `--help` is still allowed, because it performs no credential read and starts
+  no server. One new test proves that a fresh runpy instance's launch attempt
+  is observed and refused.
+- Nothing was pushed and no release was published.
+
+Historical transient failure classification (R-6): the ignored `.pytest_cache`
+record contains `test_generation_does_not_persist_and_save_is_explicit`, a test
+identifier that never existed on any git reference according to `git log -S`,
+so it existed only as an intermediate working-tree test during Story 8
+candidate development. Git history contains no committed failure for that
+identifier, and the ignored pytest cache stores only failing identifiers, not
+failure messages. Reproduction: a temporary in-repository probe restored a
+module seam with `monkeypatch.undo()` and then performed a persistence call,
+which deterministically wrote a cover-letter artifact into the tracked
+repository layout, exactly the mechanism the intermediate test relied on and
+then undid. Classification: a transient development-state failure of that
+intermediate, never-committed test body. It is not a reproducible regression:
+the accepted replacements, `test_generation_does_not_persist_implicitly` and
+`test_one_explicit_save_writes_one_record_and_one_artifact`, passed three
+consecutive runs during this cleanup, the full suite is green, and no Story 8
+implementation change was made. The historical session environment and process
+state were not verified, so no further root-cause claim is made.
+
+Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
+**461 passed, 1014 warnings** (402 accepted tests unchanged plus 59 Story 9
+tests); `python -m compileall job_hunt_assistant tests` exited 0. Only the two
+Story 9 boundary modules, their two test files, and these three
+status/requirements/architecture documents carry residual changes.

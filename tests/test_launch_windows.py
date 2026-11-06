@@ -30,10 +30,19 @@ BASE_ENVIRONMENT = {
 
 @pytest.fixture(autouse=True)
 def never_launch(monkeypatch: pytest.MonkeyPatch):
-    """Refuse every real application start from the launcher under test.
+    """Refuse every real application start and real credential read in tests.
+
+    The launcher's own process seam is replaced, and any subprocess call whose
+    command would start the real Streamlit application is refused. This also
+    covers fresh runpy-executed module instances, which define their own
+    ``_spawn`` function and therefore bypass the instance-level seam guard,
+    while still allowing a separate child interpreter to answer ``--help``,
+    which reads no credential and starts no server. The credential read seam is
+    refused by default, so a test must deliberately install a fake to observe a
+    released key.
 
     Args:
-        monkeypatch: Fixture used to replace the launcher's process seam.
+        monkeypatch: Fixture used to replace the launcher's seams.
     """
     monkeypatch.setattr(
         launch_windows,
@@ -41,6 +50,23 @@ def never_launch(monkeypatch: pytest.MonkeyPatch):
         lambda command, environment: pytest.fail(
             "Tests must not start the real application process."
         ),
+    )
+    original_run = subprocess.run
+
+    def guarded_run(command, *args: Any, **kwargs: Any):
+        arguments = [str(part) for part in command]
+        if "streamlit" in arguments:
+            pytest.fail("Tests must not start the real Streamlit application.")
+        return original_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", guarded_run)
+    monkeypatch.setattr(
+        windows_credentials,
+        "read_generic_credential",
+        lambda *args, **kwargs: pytest.fail(
+            "Tests must fake the credential seam to release a key."
+        ),
+        raising=False,
     )
 
 
@@ -539,3 +565,30 @@ def test_validation_failures_never_start_the_application(
     with pytest.raises(launch_windows.LaunchError):
         launch_windows.launch(environ=environment)
     recorder.assert_not_called()
+
+
+def test_fresh_runpy_instance_cannot_start_real_streamlit(
+    boundary, monkeypatch: pytest.MonkeyPatch
+):
+    """A runpy-executed copy is refused even with no explicit spawn fake.
+
+    Fresh module instances define their own process seam, so the process-level
+    boundary is the protection that a forgotten fake cannot skip. The observer
+    records the command and then hands it to the installed guard, so the launch
+    that would have started real Streamlit is proven and then refused.
+    """
+    before = dict(os.environ)
+    executed: dict[str, Any] = {}
+    guarded = subprocess.run
+
+    def observing_run(command, *args: Any, **kwargs: Any):
+        executed["command"] = list(command)
+        return guarded(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", observing_run)
+    with pytest.raises(pytest.fail.Exception, match="real Streamlit"):
+        _run_as_main_script(
+            monkeypatch, [str(launch_windows._app_path())]
+        )
+    assert "streamlit" in executed["command"]
+    assert dict(os.environ) == before
