@@ -45,7 +45,7 @@ silently replace source requirements.
 | E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts plus Story 7 records and Story 8 wording describe preparation only; no apply, submit, or send control exists in the interface |
 | E-015 | Deploy the verified V1 web application | Planned |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
-| E-017 | Provide an optional local-only Windows Credential Manager launch boundary for the developer | Implemented with a fake-seamed deterministic suite; never a core dependency; live start verification pending |
+| E-017 | Provide an optional local-only Windows Credential Manager launch boundary for the developer | Implemented with a fake-seamed deterministic suite; optional, local-only, and never a core dependency; live startup and one operator-observed authenticated USAJobs search verified through the accepted launcher and interface, not independently authenticated; Gemini generation, persistence, and outreach outside the verified scope |
 
 ## Evidence Policy
 
@@ -286,9 +286,22 @@ secret-free failure text, import safety, missing and blank user agent,
 child-environment isolation with an unchanged parent and process environment,
 accepted-application entry point, portable env-var configuration retention,
 launch failure reporting, inspection-only help, unsupported arguments, and
-reviewer-interface independence. Live verification remains open: starting the
-application from Credential Manager data and completing a live USAJobs search
-was not attempted.
+reviewer-interface independence. Live verification was subsequently performed
+as an authorized, operator-executed session: the accepted launcher read the
+stored credential from Credential Manager, validated both values through the
+accepted contract, and started the reviewer interface, and one authenticated
+USAJobs search (analyst / remote) returned a retrieval banner observed in the
+interface. Two evidence classes are distinguished. By implementation — a
+code-level property verified by source inspection and by the accepted offline
+tests for child-environment contents — the launcher overwrites the child's
+USAJOBS_API_KEY with the Credential Manager value and sets the validated user
+agent, so the child's USAJobs requests use the Credential Manager credential
+while the parent environment is unchanged. That code-level property is
+distinct from the live observation: the specific HTTP request of the one live
+search was not independently observed, so credential provenance and the HTTP
+result remain operator-observed evidence. Gemini generation, persistence, and
+outreach were outside the verified scope, and the live session's post-shutdown
+launcher exit code was not observed.
 
 ## Deferred Product Scope
 

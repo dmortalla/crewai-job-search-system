@@ -7,7 +7,9 @@ Human-in-the-Loop Agentic Job Search Assistant
 ## Current Phase
 
 Story 9: Local-only Windows Credential Manager launch boundary for the
-reviewer application (offline implementation).
+reviewer application. The boundary is accepted offline, and an
+owner-authorized, operator-executed live launch and one authenticated search
+are recorded in the appended Story 9 Live Verification Record.
 
 ## Verified Complete
 
@@ -30,7 +32,9 @@ reviewer application (offline implementation).
 - Reviewer-facing Streamlit application implemented with deterministic and
   explicit live execution modes, tested through Streamlit's own harness.
 - Local-only Windows Credential Manager launch boundary implemented with a
-  fake-seamed deterministic suite and no real credential access.
+  fake-seamed deterministic suite; the only real credential reads were the
+  historically recorded unauthorized incident and the owner-authorized live
+  verification performed through the accepted launcher.
 
 ## Implementation Status
 
@@ -45,9 +49,9 @@ reviewer application (offline implementation).
 | Persistence | Implemented; deterministic local artifact and history persistence verified offline |
 | Streamlit UI | Implemented; deterministic and live presentation, review, save, download, and history surfaces tested offline |
 | Downloads and history | Implemented: downloads from the interface plus preparation history display |
-| Local Windows credential launch | Implemented; deterministic fake-seamed boundary; live start verification pending |
+| Local Windows credential launch | Implemented; deterministic fake-seamed boundary; live Credential Manager start operator-observed (Story 9 Live Verification Record) |
 | Automated quality gates | Story 9 extends accepted Stories 1-8 offline gates |
-| Live USAJobs verification | Controlled success supplied in Story 3 accepted baseline |
+| Live USAJobs verification | One operator-observed authenticated search through the accepted launcher and interface (analyst / remote); the Story 3 controlled fetch remains the accepted baseline evidence class |
 | Live Gemini verification | Stories 3, 4, 5, and 6 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
 | Live Messaging verification | Deterministic independent acceptance PASS; live semantic gate OPEN/unwaived |
 | Deployment | Not started |
@@ -1054,15 +1058,20 @@ write.
 Limitations: the boundary supports one developer key per approved target and
 documented encodings, does not cover Gemini credentials or deployment secret
 delivery, and opens no persistent session beyond the child process lifetime.
-Live verification remains open: starting the application from Credential
-Manager data and completing a live USAJobs search was not attempted, so this
-story is not live-accepted. Stories 3, 4, 5, and 6 live semantic gates remain
+Live verification was subsequently performed as an authorized,
+operator-executed session. The outcome, its stated limitations, and the fact
+that Story 9 full live integration acceptance has not been granted are
+recorded in the appended Story 9 Live Verification Record. Stories 3, 4, 5,
+and 6 live semantic gates remain
 OPEN and unwaived.
 
 No live Gemini or USAJobs call, application submission, message or email send,
 agency or employer contact, external-system modification, credential read,
 credential write, or cloud, billing, IAM, policy, or authentication-default
-change occurred. No secret was printed, logged, displayed, or persisted.
+change occurred during the offline implementation record above. No secret was
+printed, logged, displayed, or persisted. The only credentialed activity
+outside this record is the recorded security incident and the owner-authorized
+live verification that follows it.
 
 Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
 **443 passed, 1013 warnings in 63.06s** (402 accepted tests unchanged plus 41
@@ -1158,3 +1167,350 @@ Final fail-fast gates: `ruff check .` passed; `python -m pytest` reported
 tests); `python -m compileall job_hunt_assistant tests` exited 0. Only the two
 Story 9 boundary modules, their two test files, and these three
 status/requirements/architecture documents carry residual changes.
+
+## Story 9 Live Verification Record
+
+Owner authorization: the project owner authorized this live exercise for one
+operator session covering startup from Credential Manager data (gate G-2) and
+one authenticated USAJobs search through the reviewer interface (gate G-3).
+Gemini generation, persistence, outreach, and submission were outside the
+authorized scope. The exercise was performed by the operator and observed by
+the reviewer; no Builder executed any part of it.
+
+### Initial failed attempt (fail-closed evidence)
+
+The first launch attempt used the global Windows Python 3.14 interpreter
+instead of the repository virtual environment. The accepted launcher imported
+the boundary modules, attempted the credential read, and failed closed with
+exit code 2 and a sanitized console message, because the pywin32 interface is
+installed only for the repository's Python 3.12.14 environment. Independent
+Reviewer inspection of the ignored-content delta identified exactly five
+Python 3.14 bytecode files and no `streamlit_app` bytecode among them,
+supporting the finding that the failed launch never imported the reviewer
+application module; no credential material was identified among the five
+files. This outcome is positive evidence that the boundary fails closed when
+the Windows dependency surface is absent, and it is the reason the operator
+procedure requires the repository interpreter explicitly.
+
+### Implementable credential flow versus live observation
+
+By implementation — a code-level property of the accepted launcher, verified
+by source inspection and by the accepted offline tests for child-environment
+contents and parent non-interference — the launcher builds the child process
+environment by overwriting `USAJOBS_API_KEY` and `USAJOBS_USER_AGENT` with
+the validated Credential Manager value and the configured user agent,
+leaving the parent process environment unchanged. The child's
+`USAJOBS_API_KEY` therefore carries the Credential Manager credential for
+every USAJobs request the child issues. That code-level property is distinct
+from the live observation itself: the specific HTTP request of the one live
+search was not independently observed or captured, so credential provenance
+and the HTTP result remain operator-observed evidence only.
+
+### Observed startup evidence (gate G-2)
+
+The operator performed the procedure in the canonical operator-procedure
+section below, using native Windows PowerShell and the repository's
+`.venv\Scripts\python.exe`. The corrected startup read the stored credential
+through the accepted launcher, validated both values through the accepted
+`Configuration.validate_usajobs()` contract, and started the reviewer
+application. The Streamlit interface rendered in the operator's browser, and
+the deterministic demo mode banner was visible before the operator switched
+to live mode. No credential value was displayed at any point.
+
+Disposition: gate G-2 is CLOSED on operator-observed evidence.
+
+### Observed search evidence (gate G-3)
+
+The operator selected live mode and performed exactly one authenticated
+USAJobs search with keyword `analyst` and location `remote`. The Streamlit
+interface displayed "Retrieved 3 announcement(s) from USAJobs." The retrieval
+banner is operator-observed evidence. Credential provenance and the HTTP
+result were not independently verified, because the accepted implementation
+produces no external evidence for a search and this documentation-only repair
+cycle was not authorized to add one.
+
+Disposition: gate G-3 is CLOSED on operator-observed evidence, explicitly not
+upgraded to independent verification.
+
+### Shutdown, exit code, and containment verification
+
+The operator shut the session down with Ctrl+C. Two facts are distinguished.
+First, the implementation: the launcher defines a fixed interruption contract
+in which `_spawn` catches KeyboardInterrupt, reports one sanitized line, and
+the launcher exits 130; and the credential adapter's guarantee that operator
+interruption is never swallowed is deterministically tested. Second, the live
+observation: the launcher's post-shutdown exit code was not observed, so the
+live session adds no independent confirmation of the 130 exit code. Nothing
+is inferred from this absence about whether the interruption handler fired;
+only the non-observation is recorded.
+
+No surviving launcher or Streamlit process was observed after shutdown, and
+port 8501 was released. The repository HEAD and tracked state were unchanged.
+The runtime data layout was unchanged; no Save action was performed. The
+ignored-content delta, attributed to independent Reviewer inspection, was
+exactly the five Python 3.14 bytecode files from the failed initial attempt.
+
+### Independent post-exercise verification
+
+Independent verification after the exercise reported Ruff pass, pytest
+**461 passed** (402 accepted tests unchanged plus 59 Story 9 tests), and
+compileall exit 0. No test was added or modified by the exercise.
+
+### Gate disposition summary
+
+Gate G-1 (offline implementation) remains ACCEPTED with 461 passing tests.
+Gate G-2 (live Credential Manager startup) is CLOSED on operator-observed
+evidence, limited by the fact that credential provenance was not
+independently verified. Gate G-3 (authenticated USAJobs search through the
+interface) is CLOSED on operator-observed evidence, limited by the facts that
+credential provenance and the specific HTTP request were not independently
+observed. Gate G-4 (overall production release) remains NOT READY: Stories 3,
+4, 5, and 6 live Gemini gates remain OPEN and unwaived, deployment has not
+started, and Story 9 full live integration acceptance (including Gemini
+verification through the launched application) has not been granted.
+
+### Operator procedure
+
+This procedure runs in native Windows PowerShell, version 5.1 or version 7
+or later, opened on a Windows host. Every command below is compatible with
+both versions and uses no version-specific syntax. The procedure must not be
+executed from WSL or from a non-Windows host: the accepted launcher requires
+the pywin32 interface installed for the repository's Windows Python 3.12.14
+virtual environment, and Credential Manager is a Windows-local facility.
+
+Preconditions (confirmed by the project owner before authorization):
+
+- The Windows Generic credential named
+  `crewai-job-search-system/usajobs-api-key` exists under the operator's
+  Windows account. This credential is handled exclusively by the accepted
+  launcher. The operator must never inspect, display, export, or modify it,
+  and must not use cmdkey, vaultcmd, Get-Credential, or any other tool to
+  read it, write it, or change it.
+- USAJOBS_USER_AGENT is configured as a Windows user environment variable.
+  The launcher requires it and never creates, modifies, or displays it.
+- The repository is at the accepted baseline with a clean tracked tree.
+- The evidence folder is reachable at the path configured in step 1.
+
+Procedure:
+
+1. Open native Windows PowerShell on Windows and navigate to the repository
+   root.
+
+   Before the first command, configure the evidence location and install a
+   fail-fast helper that aborts the current step when a precondition fails;
+   `throw` does not automatically terminate an interactive PowerShell
+   session. On any thrown error, stop the procedure and do not continue;
+   each check below is a gate, not a warning. The helper must be defined
+   before its first call:
+
+       $env:EVIDENCE = 'E:\ONEDRIVE-PERSONAL\EDUCATIVE\EVIDENCE'
+       function Assert-Step($condition, $message) {
+         if (-not $condition) { throw $message }
+       }
+       Assert-Step (Test-Path $env:EVIDENCE) 'Evidence folder missing.'
+
+   The evidence folder is outside the production repository, so no operator
+   artifact enters version control, and the inventories are retained there
+   for later re-checking.
+
+2. Verify the repository baseline. The helper aborts on an unexpected
+   repository, root, branch, HEAD, or dirty tracked state:
+
+       Assert-Step ((git --no-optional-locks rev-parse HEAD) -eq
+         '09ef8c9760e5951d805cee36e68c68abb736f9a3') 'Unexpected HEAD.'
+       Assert-Step ((git --no-optional-locks rev-parse --abbrev-ref HEAD) -eq
+         'main') 'Unexpected branch.'
+       $repoRoot = git --no-optional-locks rev-parse --show-toplevel
+       Assert-Step (($repoRoot -replace '\\', '/') -ieq
+         ((Get-Location).Path -replace '\\', '/')) 'Not at the repository root.'
+       Assert-Step (-not (git --no-optional-locks status --porcelain))
+         'Tracked working tree or index is not clean.'
+
+   Expected when holding: HEAD 09ef8c9760e5951d805cee36e68c68abb736f9a3 on
+   branch main with an empty tracked working tree and index, from the
+   repository root.
+
+3. Verify the interpreter. Use the repository virtual environment, never the
+   global Python. The helper aborts on a missing executable, an interpreter
+   that cannot run, or a version mismatch:
+
+       Assert-Step (Test-Path .\.venv\Scripts\python.exe)
+         'Repository virtual-environment interpreter is missing.'
+       Assert-Step ((.\.venv\Scripts\python.exe --version) -match '3\.12\.14')
+         'Wrong interpreter.'
+
+   Expected: Python 3.12.14. A global Python 3.14 interpreter fails closed
+   with exit code 2 because pywin32 is installed only in the repository
+   environment.
+
+4. Take the pre-launch ignored-file inventory.
+   `git ls-files --others --ignored --exclude-standard` enumerates every
+   ignored file by its repository-relative path, including the files inside
+   ignored directories such as the __pycache__ bytecode, and the pipeline
+   sorts the list before it is retained:
+
+        git ls-files --others --ignored --exclude-standard |
+          Sort-Object > "$env:EVIDENCE\jobsearch-ignored-before.txt"
+        $gitExit = $LASTEXITCODE
+        Assert-Step ($gitExit -eq 0)
+          'Pre-launch ignored-file inventory command failed.'
+       Assert-Step ((Get-Content "$env:EVIDENCE\jobsearch-ignored-before.txt").Count -gt 0)
+         'Pre-launch ignored-file inventory is unexpectedly empty.'
+
+   The per-file path list is the inventoried evidence. The `git status
+   --ignored` form is deliberately not used: it collapses ignored
+   directories to top-level entries and cannot show an individual bytecode
+   file. The exit-code assertion ensures that a failed inventory command is
+   never mistaken for successful empty output, and the emptiness assertion
+   rejects a blank inventory that would make the later comparison
+   meaningless.
+
+5. Take the pre-launch application-data inventory, listing
+   repository-relative paths and capturing the count into the same file, so
+   the later comparison covers names and the count together:
+
+       if (Test-Path job_hunt_assistant\data) {
+         Get-ChildItem job_hunt_assistant\data -Recurse -Force -File |
+           ForEach-Object {
+             Resolve-Path -Relative $_.FullName
+           } | Sort-Object > "$env:EVIDENCE\jobsearch-data-before.txt"
+         (Get-ChildItem job_hunt_assistant\data -Recurse -Force -File |
+           Measure-Object).Count |
+           Out-File -Append "$env:EVIDENCE\jobsearch-data-before.txt"
+       }
+
+   Record the printed count. The relative path list, not the count alone and
+   not leaf names alone, is the inventoried evidence. `Resolve-Path
+   -Relative` produces paths relative to the current directory, which the
+   procedure requires to be the repository root; the step-2 root assertion
+   enforces that requirement, so files with identical leaf names in
+   different directories stay distinguishable.
+
+6. Verify USAJOBS_USER_AGENT presence without disclosure. The helper aborts
+   when the variable is absent or blank:
+
+       Assert-Step (-not [string]::IsNullOrWhiteSpace(
+         [System.Environment]::GetEnvironmentVariable('USAJOBS_USER_AGENT')))
+         'USAJOBS_USER_AGENT is not configured.'
+
+   Expected result: hold. The value is never displayed. If it is absent, the
+   launcher would fail closed, and the session ends before any launch.
+
+7. Set containment environment variables for this console session only, and
+   confirm the port is free before any launch:
+
+       $env:STREAMLIT_BROWSER_GATHER_USAGE_STATS = 'false'
+       $env:LANGSMITH_TRACING = 'false'
+       Assert-Step (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)
+         'Port inspection support is unavailable in this shell.'
+       Assert-Step (-not (Get-NetTCPConnection -LocalPort 8501 -State Listen
+         -ErrorAction SilentlyContinue))
+         'Port 8501 already has an unexpected listener.'
+
+   These variables are not persistent and are not written to any file or
+   registry location. The first disables Streamlit usage-statistics egress so
+   the session's outbound traffic is limited to the authorized search; the
+   second disables LangSmith tracing, which the accepted implementation also
+   disables independently at model-invocation time. The command-support and
+   listener assertions ensure that missing port-inspection support or an
+   already-occupied port aborts the step instead of validating nothing.
+
+8. Launch the accepted launcher:
+
+       .\.venv\Scripts\python.exe -m job_hunt_assistant.launch_windows
+
+   The launcher reads the Credential Manager credential, validates both
+   values through the accepted contract, and starts the reviewer application
+   in a child process whose environment carries exactly the two accepted
+   values. No credential value is printed at any point.
+
+9. In the Streamlit browser window, switch the mode radio to Live
+   (credentials required), enter one keyword and one location, and click
+   "Search jobs" exactly once. Observe the retrieval banner.
+
+   PROHIBITED during the session:
+
+   - Clicking "Generate Draft Materials".
+   - Clicking "Save Preparation Materials".
+   - Any download of generated material.
+   - Any submission, sending, outreach, or contact action.
+   - Copying the Streamlit session token from the URL bar into any record.
+
+10. Shut down. Press Ctrl+C in the launcher console and record whatever exit
+    code, if any, the console shows. The launcher implements a fixed
+    interruption contract of exit code 130 for operator interruption; the
+    live exit code is recorded as observed, including the possibility that
+    it was not observed.
+
+11. Verify process and port release. The helper aborts when a listener
+    remains or when port inspection is unavailable:
+
+        Assert-Step (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)
+          'Port inspection support is unavailable in this shell.'
+        Assert-Step (-not (Get-NetTCPConnection -LocalPort 8501 -State Listen
+          -ErrorAction SilentlyContinue))
+          'Port 8501 still has a listener.'
+
+12. Verify repository integrity:
+
+        Assert-Step ((git --no-optional-locks rev-parse HEAD) -eq
+          '09ef8c9760e5951d805cee36e68c68abb736f9a3') 'HEAD changed.'
+        Assert-Step (-not (git --no-optional-locks status --porcelain))
+          'Tracked working tree or index changed.'
+
+13. Take the post-launch ignored-file inventory and compare the file lists.
+    The command is the same per-path enumeration as in step 4:
+
+        git ls-files --others --ignored --exclude-standard |
+          Sort-Object > "$env:EVIDENCE\jobsearch-ignored-after.txt"
+        $gitExit = $LASTEXITCODE
+        Assert-Step ($gitExit -eq 0)
+          'Post-launch ignored-file inventory command failed.'
+        Compare-Object `
+          -ReferenceObject (Get-Content "$env:EVIDENCE\jobsearch-ignored-before.txt") `
+          -DifferenceObject (Get-Content "$env:EVIDENCE\jobsearch-ignored-after.txt")
+
+    The comparison lists changed file paths. Expected: at most the Python
+    3.14 bytecode file paths from the failed initial interpreter attempt, and
+    no new file path of any other kind; any ignored-path change is classified
+    explicitly when the outcome is recorded. Both inventory files are
+    retained in the evidence folder, outside the production repository, so
+    the comparison can be re-checked later.
+
+14. Take the post-launch application-data inventory and compare it against
+    the pre-launch list. The availability assertion prevents a second-pass
+    comparison built from a half-missing baseline, and the count is appended
+    to both files so the single comparison covers names and the count
+    together:
+
+        Assert-Step ((Test-Path "$env:EVIDENCE\jobsearch-data-before.txt") -eq
+          (Test-Path job_hunt_assistant\data))
+          'Application-data inventory availability is asymmetric.'
+        if (Test-Path job_hunt_assistant\data) {
+          Get-ChildItem job_hunt_assistant\data -Recurse -Force -File |
+            ForEach-Object {
+              Resolve-Path -Relative $_.FullName
+            } | Sort-Object > "$env:EVIDENCE\jobsearch-data-after.txt"
+          (Get-ChildItem job_hunt_assistant\data -Recurse -Force -File |
+            Measure-Object).Count |
+            Out-File -Append "$env:EVIDENCE\jobsearch-data-after.txt"
+          Compare-Object `
+            -ReferenceObject (Get-Content "$env:EVIDENCE\jobsearch-data-before.txt") `
+            -DifferenceObject (Get-Content "$env:EVIDENCE\jobsearch-data-after.txt")
+        }
+
+    Expected: an empty comparison and no save artifact or history change;
+    because the recorded count is appended to both inventories, the same
+    printed count as before the launch is covered by the comparison itself.
+
+15. Record the outcome together with its evidence classification. Every step
+    above produces operator-observed evidence. The retrieval banner observed
+    in step 9 confirms that the search path returned a result but does not
+    independently prove credential provenance or the HTTP status. The
+    launcher-level interruption contract is code-defined and source-verified,
+    not covered by a committed regression test, while the credential
+    adapter's interruption guarantee is deterministically tested. Independent
+    verification of the live observation would require an
+    implementation-level evidence source that does not exist in the accepted
+    implementation, and this documentation-only repair cycle was not
+    authorized to add one.
