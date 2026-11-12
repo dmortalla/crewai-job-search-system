@@ -2,7 +2,7 @@
 
 ## 1. Status and authority
 
-Status: APPROVED ARCHITECTURE; PLANNING ONLY.
+Status: CLOUD RUN + DIRECT IAP ARCHITECTURE APPROVED; LOCAL DOCKER VERIFIED; CLOUD DEPLOYMENT NOT AUTHORIZED.
 
 This document describes a proposed private, single-operator deployment
 of the existing Streamlit application.
@@ -38,7 +38,7 @@ The local Windows Credential Manager launcher is excluded.
 
 Target: private container-based hosting.
 
-Provider: NOT SELECTED.
+Provider: Google Cloud Run with direct Identity-Aware Proxy (IAP), selected as the intended private-access architecture. Actual provider configuration, access enforcement, compatibility, and costs remain unverified.
 
 Required hosting capabilities:
 
@@ -50,8 +50,12 @@ Required hosting capabilities:
 - Controlled configuration and operational logs.
 - Ability to disable or remove the deployment.
 
-A provider must be independently evaluated before selection.
-No provider-specific implementation is authorized here.
+Google Cloud Run with direct IAP is the selected architecture.
+Provider compatibility, access controls, configuration, and
+costs must be independently verified before deployment.
+Local Docker packaging is authorized and verified; cloud
+provisioning, deployment, billing changes, and production
+release require separate explicit owner authorization.
 
 ## 5. Reviewer execution mode
 
@@ -148,3 +152,52 @@ complete end-to-end production operation, or production readiness.
 
 Further implementation requires its own approved scope and
 appropriate human authorization.
+
+## 12. Approved hosting direction and local packaging evidence
+
+The owner selected Google Cloud Run with direct IAP as the intended
+private, single-operator deployment architecture. This selection
+does not establish that the service is configured, deployed,
+accessible only to authorized users, or production-ready.
+
+The provisional operating-cost target is USD 5 per month.
+This is a planning target, not a verified estimate, budget
+authorization, spending approval, or guaranteed cost ceiling.
+
+Local Docker packaging was verified and committed on
+feature/jobsearch-cloud-run-container at
+905eb39f56727539d5ff252d87b8f1b29501a0c0.
+
+Verified local evidence includes:
+
+- Successful Linux container image build.
+- Nonroot application runtime (UID 10001).
+- Streamlit health endpoint responding successfully.
+- Deterministic synthetic job search returning five results.
+- Selection of one job and generation of one draft result.
+- Explicit save producing one preparation artifact.
+- Application history retrieval returning one record.
+- Successful standard-container storage write/read/cleanup.
+- Network-isolated deterministic acceptance testing.
+- Verified packaging file hashes and clean post-commit state.
+
+These results establish local container functionality only.
+The application uses /app/job_hunt_assistant/data for local
+filesystem-backed artifacts and history. Container-local
+storage is ephemeral in the proposed Cloud Run deployment;
+durability, backup, cross-instance consistency, and isolation
+between separate sessions are not established by local tests.
+
+Before cloud deployment, independently verify direct IAP
+availability and configuration, authenticated-only access,
+Cloud Run ingress restrictions, Streamlit session behavior,
+ephemeral data isolation, cost controls, and rollback.
+
+The initial deployment target remains deterministic synthetic
+reviewer mode only. Live Gemini acceptance for Stories 3-6
+remains OPEN / UNWAIVED, and live messaging semantic
+acceptance remains OPEN.
+
+No cloud resources, credentials, billing changes, remote
+publication, or production release are authorized by this
+documentation update.

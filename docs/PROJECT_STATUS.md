@@ -1,4 +1,4 @@
-﻿# Project Status
+# Project Status
 
 ## Project
 
@@ -6,10 +6,14 @@ Human-in-the-Loop Agentic Job Search Assistant
 
 ## Current Phase
 
-Story 9: Local-only Windows Credential Manager launch boundary for the
-reviewer application. The boundary is accepted offline, and an
-owner-authorized, operator-executed live launch and one authenticated search
-are recorded in the appended Story 9 Live Verification Record.
+Current continuation: private reviewer deployment preparation on
+feature/jobsearch-cloud-run-container. Local Docker packaging is
+verified and committed; Google Cloud Run with direct IAP is the
+approved architecture, but cloud deployment is not authorized.
+
+Historical Story 9: Local-only Windows Credential Manager launch
+boundary for the reviewer application. Its accepted offline and
+owner-authorized live evidence remains recorded below.
 
 ## Verified Complete
 
@@ -54,8 +58,8 @@ are recorded in the appended Story 9 Live Verification Record.
 | Live USAJobs verification | One operator-observed authenticated search through the accepted launcher and interface (analyst / remote); the Story 3 controlled fetch remains the accepted baseline evidence class |
 | Live Gemini verification | Stories 3, 4, 5, and 6 OPEN/unwaived: EXTERNAL_PROVIDER_AVAILABILITY_BLOCK |
 | Live Messaging verification | Deterministic independent acceptance PASS; live semantic gate OPEN/unwaived |
-| Deployment | Not started |
-| GitHub publication | Not started |
+| Deployment | Local Docker packaging verified and committed; Cloud Run + direct IAP selected; cloud deployment not started |
+| GitHub publication | Deployment-packaging feature branch committed locally; no remote push or publication |
 | LinkedIn evidence audit | Not started |
 
 ## Current Git Milestone
@@ -1514,3 +1518,37 @@ Procedure:
     implementation-level evidence source that does not exist in the accepted
     implementation, and this documentation-only repair cycle was not
     authorized to add one.
+
+## Deployment-Packaging Continuation — Local Docker Evidence
+
+The existing Story 9 Windows Credential Manager milestone remains
+historically authoritative and is not renumbered.
+
+The separate deployment-packaging continuation uses branch
+feature/jobsearch-cloud-run-container.
+
+Accepted local packaging commit:
+905eb39f56727539d5ff252d87b8f1b29501a0c0.
+
+Verified local evidence includes the Linux image build, nonroot
+runtime, Streamlit health response, deterministic five-result
+search, one selected job, one generated draft, one explicit save,
+one retrieved history record, and standard-container filesystem
+write/read/cleanup. Network-isolated acceptance also passed.
+
+Google Cloud Run with direct IAP is the approved intended hosting
+architecture. The USD 5/month operating target is provisional,
+not a verified estimate or spending authorization.
+
+Container-local artifacts are ephemeral in the proposed cloud
+deployment. Durable persistence and cross-session isolation
+remain unverified for that environment.
+
+Stories 3-6 live Gemini acceptance remains OPEN / UNWAIVED.
+Live messaging semantic acceptance remains OPEN.
+Production readiness is NOT ESTABLISHED.
+
+No remote push, cloud provisioning, cloud deployment, billing
+change, or production release has been authorized or performed.
+
+See docs/DEPLOYMENT_PLAN.md for the governing deployment plan.
