@@ -16,7 +16,7 @@ Accepted source baseline:
 ## 2. Deployment objective
 
 Provide an access-restricted, reviewer-visible demonstration of the
-existing application using deterministic synthetic data.
+existing application with deterministic Demo and Live/BYOK modes.
 
 The deployment must not imply successful live Gemini acceptance,
 complete external integration, or production readiness.
@@ -59,17 +59,28 @@ release require separate explicit owner authorization.
 
 ## 5. Reviewer execution mode
 
-Initial deployment is deterministic reviewer mode only.
+The application preserves two established execution modes:
 
-- Use synthetic job and applicant data.
-- Do not invoke Gemini or USAJobs.
-- Do not configure live-provider credentials.
-- Keep external side effects disabled.
-- Show actual reviewer-visible application behavior.
-- Label deterministic results accurately.
+- **Deterministic Demo:** Synthetic data, no provider credentials,
+  no external provider calls, and reproducible reviewer workflows.
+- **Live/BYOK:** Explicit operator selection, required credentials,
+  validated provider boundaries, and existing application guardrails.
 
-Any transition to live execution requires separate authorization
-and successful verification of the relevant security boundaries.
+The proposed Cloud Run deployment must preserve both modes.
+Cloud compatibility does not itself establish live readiness.
+Live Gemini acceptance gates for Stories 3-6 remain open.
+
+The initial deployment is private and single-operator through
+direct IAP. No application-level multi-user authentication is
+introduced in V1.
+
+Before enabling cloud live operations, verify credential delivery,
+session and data isolation, external-action boundaries, and cost
+controls. Do not place BYOK secrets in source control, logs,
+persistent application artifacts, or shared session storage.
+
+Cloud provisioning, deployment, spending, and publication require
+separate explicit human authorization.
 
 ## 6. Data and persistence
 
@@ -104,7 +115,7 @@ data can be exposed across sessions.
 4. Prepare minimal reproducible deployment configuration.
 5. Run native quality gates and security acceptance checks.
 6. Obtain explicit human authorization for provisioning/deployment.
-7. Deploy deterministic reviewer mode.
+7. Deploy the dual-mode reviewer application; keep cloud live operations disabled until their security and acceptance gates are verified and separately authorized.
 8. Verify authentication, functionality, data handling, and rollback.
 9. Capture sanitized deployment evidence.
 10. Reconcile project status and release claims.
@@ -193,8 +204,9 @@ availability and configuration, authenticated-only access,
 Cloud Run ingress restrictions, Streamlit session behavior,
 ephemeral data isolation, cost controls, and rollback.
 
-The initial deployment target remains deterministic synthetic
-reviewer mode only. Live Gemini acceptance for Stories 3-6
+The deployment target preserves deterministic Demo and Live/BYOK
+capabilities. Cloud live execution remains gated. Live Gemini
+acceptance for Stories 3-6
 remains OPEN / UNWAIVED, and live messaging semantic
 acceptance remains OPEN.
 
