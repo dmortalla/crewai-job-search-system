@@ -7,6 +7,7 @@ never reaches the network, a provider, or a credential store.
 """
 
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -63,14 +64,27 @@ def _demo_jobs() -> tuple[USAJobsJob, ...]:
 def _redirect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Send private runtime artifacts to pytest storage.
 
+    The application creates its per-session directory through the imported
+    ``tempfile`` module, whose attributes are shared with the executed script,
+    so redirecting ``tempfile.mkdtemp`` reaches every session the harness
+    runs. The tracking default stays redirected for tests that call the
+    tracking layer directly.
+
     Args:
         tmp_path: pytest's per-test temporary directory.
-        monkeypatch: Fixture used for the redirection.
+        monkeypatch: Fixture used for the redirections.
 
     Returns:
-        The redirected directory that now owns generated artifacts.
+        The redirected parent directory that now owns session storage.
     """
     directory = tmp_path / "runtime"
+    real_mkdtemp = tempfile.mkdtemp
+
+    def _factory(*args: Any, **kwargs: Any) -> str:
+        directory.mkdir(parents=True, exist_ok=True)
+        return real_mkdtemp(prefix="jobsearch-session-test-", dir=str(directory))
+
+    monkeypatch.setattr(tempfile, "mkdtemp", _factory)
     monkeypatch.setattr(tracking, "DEFAULT_DATA_DIR", directory)
     return directory
 
@@ -324,7 +338,7 @@ def test_deterministic_mode_needs_no_credentials(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Mode selection, search, and generation all run with no credentials."""
-    _redirect(tmp_path, monkeypatch)
+    directory = _redirect(tmp_path, monkeypatch)
     for name in CREDENTIAL_ENV:
         monkeypatch.delenv(name, raising=False)
     guard = _guard_live(monkeypatch)
@@ -334,8 +348,7 @@ def test_deterministic_mode_needs_no_credentials(
     guard.assert_never_called()
     assert at.session_state["generated_results"]
     assert not any(
-        path.suffix == ".txt"
-        for path in (tmp_path / "runtime" / "cover_letters").glob("*")
+        path.suffix == ".txt" for path in directory.rglob("*.txt")
     )
 
 
@@ -601,10 +614,12 @@ def test_generation_does_not_persist_implicitly(
     at = _generate(at)
     at.run(timeout=TIMEOUT)
     at.run(timeout=TIMEOUT)
+    session_dir = at.session_state["session_storage_dir"]
 
     guard.assert_never_called()
     assert _runtime_snap(directory) == before
-    assert not list((directory / "cover_letters").glob("*.txt"))
+    assert not list((session_dir / "cover_letters").glob("*.txt"))
+    assert tracking.read_application_history(data_dir=session_dir) == []
     assert tracking.read_application_history() == []
 
 
@@ -617,16 +632,18 @@ def test_one_explicit_save_writes_one_record_and_one_artifact(
     at = _search(_app_run())
     at = _select(at, count=1)
     at = _generate(at)
-    assert tracking.read_application_history() == []
+    session_dir = at.session_state["session_storage_dir"]
+    assert tracking.read_application_history(data_dir=session_dir) == []
     at = _save(at)
-    records = tracking.read_application_history()
+    records = tracking.read_application_history(data_dir=session_dir)
     assert len(records) == 1
-    letters = list((directory / "cover_letters").glob("*.txt"))
+    letters = list((session_dir / "cover_letters").glob("*.txt"))
     assert len(letters) == 1
     assert records[0].cover_letter_artifact == letters[0].name
     assert records[0].status == tracking.PREPARATION_STATUS
     flag = at.session_state["persisted_artifacts"]
     assert list(flag) == [FIRST_JOB]
+    assert tracking.read_application_history() == []
     assert _runtime_snap(directory)
 
 
@@ -640,10 +657,12 @@ def test_repeated_reruns_do_not_duplicate_a_saved_record(
     at = _search(at)
     at = _select(at, count=1)
     at = _generate(at)
+    session_dir = at.session_state["session_storage_dir"]
     before = _runtime_snap(directory)
     at = _save(at)
-    records = tracking.read_application_history()
+    records = tracking.read_application_history(data_dir=session_dir)
     at.run(timeout=TIMEOUT)
+    assert at.session_state["session_storage_dir"] == session_dir
     flag = dict(at.session_state["persisted_artifacts"])
     assert list(flag) == [FIRST_JOB]
     save_keys = [
@@ -656,9 +675,10 @@ def test_repeated_reruns_do_not_duplicate_a_saved_record(
     assert "Preparation materials saved" in confirmation
     for _ in range(3):
         at.run(timeout=TIMEOUT)
-        assert tracking.read_application_history() == records
+        assert tracking.read_application_history(data_dir=session_dir) == records
         assert dict(at.session_state["persisted_artifacts"]) == flag
-        assert len(list((directory / "cover_letters").glob("*.txt"))) == 1
+        assert len(list((session_dir / "cover_letters").glob("*.txt"))) == 1
+        assert at.session_state["session_storage_dir"] == session_dir
         assert f"save::{FIRST_JOB}" not in [
             element.key for element in at.button if element.key
         ]
@@ -706,15 +726,128 @@ def test_download_names_are_safe_for_hostile_identifiers():
     assert _download_name("cover_letter", "").endswith("_draft.txt")
 
 
+def test_independent_sessions_do_not_expose_saved_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Independent reviewer sessions must not expose saved history.
+
+    Args:
+        tmp_path: Isolated temporary storage for this test.
+        monkeypatch: Fixture for storage redirection and live-call guards.
+    """
+    directory = _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+
+    session_a = _app_run()
+    session_a = _search(session_a)
+    session_a = _select(session_a, count=1)
+    session_a = _generate(session_a)
+    session_a = _save(session_a)
+
+    storage_a = session_a.session_state["session_storage_dir"]
+    assert storage_a.is_relative_to(directory)
+    records = tracking.read_application_history(data_dir=storage_a)
+    assert len(records) == 1
+    saved_title = records[0].job_title
+    assert saved_title in _page_text(session_a)
+    letters_a = list((storage_a / "cover_letters").glob("*.txt"))
+    assert len(letters_a) == 1
+    assert records[0].cover_letter_artifact == letters_a[0].name
+    assert tracking.read_application_history() == []
+
+    session_b = _app_run()
+    storage_b = session_b.session_state["session_storage_dir"]
+    assert storage_b != storage_a
+    assert storage_b.is_relative_to(directory)
+    assert session_b.session_state["search_results"] == []
+    assert session_b.session_state["generated_results"] == {}
+    assert session_b.session_state["persisted_artifacts"] == {}
+    assert tracking.read_application_history(data_dir=storage_b) == []
+    assert not list((storage_b / "cover_letters").glob("*.txt"))
+    assert saved_title not in _page_text(session_b), (
+        "Independent session exposed another session's saved history."
+    )
+    guard.assert_never_called()
+
+
+def _raise_mkdtemp_failure(*args: Any, **kwargs: Any) -> str:
+    """Simulate an operating-system failure of the directory creation call.
+
+    Args:
+        *args: Forwarded positional arguments.
+        **kwargs: Forwarded keyword arguments.
+
+    Raises:
+        OSError: Always, with a synthetic diagnostic that must never reach
+            the reviewer-visible error text.
+    """
+    raise OSError("synthetic mkdtemp failure")
+
+
+def test_session_directory_failure_renders_sanitized_history_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A storage-directory failure stays sanitized in the history surface.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    directory = _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+    monkeypatch.setattr(tempfile, "mkdtemp", _raise_mkdtemp_failure)
+    import job_hunt_assistant.streamlit_app as module
+
+    with pytest.raises(tracking.TrackingStorageError):
+        module._new_session_data_dir()
+
+    at = _app_run()
+    assert at.exception == []
+    rendered = "\n".join(str(element.value) for element in at.error)
+    assert "The preparation history could not be read" in rendered
+    assert "check permissions" in rendered
+    assert "synthetic mkdtemp failure" not in rendered
+    assert str(directory) not in rendered
+    assert tracking.read_application_history() == []
+    assert _runtime_snap(directory) == []
+    guard.assert_never_called()
+
+
+def test_session_directory_failure_keeps_safe_save_behavior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The save path keeps its sanitized failure UX when storage fails.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    directory = _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+    monkeypatch.setattr(tempfile, "mkdtemp", _raise_mkdtemp_failure)
+    at = _save(_generate(_select(_search(_app_run()), count=1)))
+    assert at.exception == []
+    rendered = "\n".join(str(element.value) for element in at.error)
+    assert "The preparation record was not saved" in rendered
+    assert "synthetic mkdtemp failure" not in rendered
+    assert str(directory) not in rendered
+    assert at.session_state["persisted_artifacts"] == {}
+    assert tracking.read_application_history() == []
+    assert _runtime_snap(directory) == []
+    guard.assert_never_called()
+
+
 def test_history_reads_accepted_story_records(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """The history surface reads and displays the accepted Story 7 rows."""
     directory = _redirect(tmp_path, monkeypatch)
-    tracking.log_application(
-        "Stored Job", "Stored Agency", "Stored summary", data_dir=directory
-    )
     at = _app_run()
+    session_dir = at.session_state["session_storage_dir"]
+    tracking.log_application(
+        "Stored Job", "Stored Agency", "Stored summary", data_dir=session_dir
+    )
+    at.run(timeout=TIMEOUT)
     body = _page_text(at)
     assert "Application Preparation History" in body
     assert "Stored Job" in body
@@ -722,7 +855,9 @@ def test_history_reads_accepted_story_records(
     assert "materials_generated" in body
     assert "not saved" in body
     assert tracking.HISTORY_COLUMNS[4] == "cover_letter_artifact"
-    assert (directory / "applications_log.csv").exists()
+    assert (session_dir / "applications_log.csv").exists()
+    assert tracking.read_application_history() == []
+    assert _runtime_snap(directory)
 
 
 def test_history_wording_never_claims_a_submission(
@@ -732,7 +867,8 @@ def test_history_wording_never_claims_a_submission(
     _redirect(tmp_path, monkeypatch)
     _guard_live(monkeypatch)
     at = _save(_generate(_select(_search(_app_run()), count=1)))
-    assert tracking.read_application_history()
+    session_dir = at.session_state["session_storage_dir"]
+    assert tracking.read_application_history(data_dir=session_dir)
     cells = []
     for table in at.table:
         frame = table.value
@@ -756,8 +892,10 @@ def test_no_filesystem_path_is_displayed(
     directory = _redirect(tmp_path, monkeypatch)
     _guard_live(monkeypatch)
     at = _save(_generate(_select(_search(_app_run()), count=1)))
+    session_dir = at.session_state["session_storage_dir"]
     body = _page_text(at)
     assert str(directory) not in body
+    assert str(session_dir) not in body
     assert "cover_letter_" in body
     assert "cover_letters/" not in body
     assert str(REPO_ROOT) not in body
@@ -878,7 +1016,7 @@ def test_mode_switch_clears_previous_mode_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Switching modes drops results so no mode-foreign output remains."""
-    directory = _redirect(tmp_path, monkeypatch)
+    _redirect(tmp_path, monkeypatch)
     _guard_live(monkeypatch)
     at = _generate(_select(_search(_app_run()), count=2))
     assert at.session_state["generated_results"]
@@ -886,7 +1024,9 @@ def test_mode_switch_clears_previous_mode_state(
     assert at.session_state["search_results"] == []
     assert at.session_state["generated_results"] == {}
     assert at.session_state["persisted_artifacts"] == {}
-    assert not list((directory / "cover_letters").glob("*.txt"))
+    assert not list(
+        (at.session_state["session_storage_dir"] / "cover_letters").glob("*.txt")
+    )
 
 def test_all_reviewer_actions_use_native_primary_button_type() -> None:
     """Keep the approved blue action hierarchy on native Streamlit controls."""
@@ -908,8 +1048,11 @@ def test_all_reviewer_actions_use_native_primary_button_type() -> None:
         primary_position = source.index('type="primary"', key_position)
         assert primary_position - key_position < 100
 
-def test_search_inputs_expose_real_editable_defaults() -> None:
+def test_search_inputs_expose_real_editable_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """Expose genuine search defaults instead of misleading placeholders."""
+    _redirect(tmp_path, monkeypatch)
     at = _app_run()
 
     assert at.text_input(key="keyword").value == "analyst"

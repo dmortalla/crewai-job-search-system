@@ -11,10 +11,16 @@ Rendering and importing require no credentials and perform no external action.
 Live USAJobs retrieval, live model execution, and persistence happen only when
 a reviewer selects the live mode and initiates the matching action. Generated
 material is an untrusted draft that requires human review; nothing here is
-automatically submitted, sent, or contacted.
+automatically submitted, sent, or contacted. Saved artifacts and history
+records live in one private, ephemeral storage directory per reviewer
+session, created on demand; Streamlit session teardown provides no automatic
+cleanup, so a directory lives until the process or its temporary storage is
+recycled.
 """
 
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 import streamlit as st
 
@@ -49,6 +55,7 @@ SEARCH_MESSAGE_KEY = "search_message"
 GENERATED_KEY = "generated_results"
 GENERATION_FAILURE_KEY = "generation_failures"
 PERSISTED_KEY = "persisted_artifacts"
+STORAGE_DIR_KEY = "session_storage_dir"
 SELECTED_KEY = "selected_jobs"
 SEARCH_ERROR_KEY = "search_error"
 LIVE_FAILURES: tuple[type[BaseException], ...] = (
@@ -362,6 +369,51 @@ def _generate(
     st.session_state[GENERATION_FAILURE_KEY] = failures
 
 
+def _new_session_data_dir() -> Path:
+    """Create one private, ephemeral storage directory for one session.
+
+    Returns:
+        A freshly created directory that no other session has ever used. The
+        platform temporary directory supplies the location (in the approved
+        Cloud Run container that is the ephemeral /tmp),
+        ``tempfile.mkdtemp`` guarantees a unique race-safe path, and the
+        creation mode keeps the directory private to the application process
+        owner. Streamlit provides no reliable per-session teardown hook, so
+        the directory is not removed automatically when a session ends; it
+        lives until the process or its temporary storage is recycled, and its
+        contents stay invisible to every other session because the path is
+        never shared.
+
+    Raises:
+        TrackingStorageError: The directory could not be created.
+    """
+    try:
+        return Path(tempfile.mkdtemp(prefix="jobsearch-session-"))
+    except OSError:
+        raise tracking.TrackingStorageError(
+            "The session storage directory could not be created; check "
+            "permissions."
+        ) from tracking.TrackingError("Sanitized session storage failure.")
+
+
+def _session_data_dir() -> Path:
+    """Return this reviewer session's stable storage directory.
+
+    Returns:
+        The directory created once for this session and cached in the session
+        state, so every rerun, mode switch, save, and history view within the
+        session uses the same storage identity while independent sessions
+        never share one.
+
+    Raises:
+        TrackingStorageError: The directory could not be created.
+    """
+    if STORAGE_DIR_KEY not in st.session_state:
+        st.session_state[STORAGE_DIR_KEY] = _new_session_data_dir()
+    directory: Path = st.session_state[STORAGE_DIR_KEY]
+    return directory
+
+
 def _save(draft: GeneratedDraft) -> None:
     """Persist one reviewed draft using the accepted tracking layer.
 
@@ -370,17 +422,21 @@ def _save(draft: GeneratedDraft) -> None:
 
     Returns:
         None. Either the saved artifact name or a failure note is stored and
-        shown, so repeated reruns cannot duplicate a preparation record.
+        shown, so repeated reruns cannot duplicate a preparation record. The
+        artifact and the history record are written into the session's own
+        storage directory, never into storage shared with other sessions.
     """
     try:
+        data_dir = _session_data_dir()
         artifact = tracking.save_cover_letter_file(
-            draft.result.cover_letter, draft.job_title
+            draft.result.cover_letter, draft.job_title, data_dir=data_dir
         )
         tracking.log_application(
             draft.job_title,
             draft.agency,
             draft.result.resume_summary,
             cover_letter_artifact=artifact.filename,
+            data_dir=data_dir,
         )
     except SAVE_FAILURES as error:
         st.error(f"The preparation record was not saved: {error}")
@@ -481,9 +537,19 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
 
 
 def _show_history() -> None:
-    """Render the retained application-preparation history."""
+    """Render the retained application-preparation history.
+
+    Reads only this session's own storage directory, so no reviewer ever sees
+    another session's saved records. A storage failure renders one sanitized
+    error through the accepted tracking contract instead of an unhandled
+    exception, and never exposes a filesystem path or an internal detail.
+    """
     st.subheader(HISTORY_HEADING)
-    records = tracking.read_application_history()
+    try:
+        records = tracking.read_application_history(data_dir=_session_data_dir())
+    except SAVE_FAILURES as error:
+        st.error(f"The preparation history could not be read: {error}")
+        return
     if not records:
         st.info(
             "No application-preparation records yet. Save a reviewed draft to "
