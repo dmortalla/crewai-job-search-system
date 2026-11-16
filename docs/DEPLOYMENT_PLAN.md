@@ -11,7 +11,11 @@ It does not authorize provisioning, deployment, cloud expenditure,
 credential changes, publication changes, or production release.
 
 Accepted source baseline:
-8c96631f9063c87331309357532a31282c59a652
+69625ab78df31d8b500c8c7cefa5fa91f0099c45
+
+This accepted baseline includes the independently reviewed Streamlit
+session-isolation correction. It does not establish cloud deployment
+acceptance, live-provider acceptance, or production readiness.
 
 ## 2. Deployment objective
 
@@ -93,9 +97,25 @@ Use synthetic demonstration data only.
 Any filesystem-backed demonstration artifacts are ephemeral.
 Durability, backup, and multi-instance consistency are not assumed.
 
-Before deployment, verify that all application write paths are
-compatible with the chosen container runtime and that no sensitive
-data can be exposed across sessions.
+The accepted Streamlit implementation uses distinct temporary storage
+directories for independent Streamlit sessions, retained across reruns
+and mode changes. Offline regression tests verify that saved history,
+preparation artifacts, and rendered job titles are not exposed across
+independent sessions. Storage-creation failures produce sanitized
+application errors without exposing filesystem paths or OS diagnostics.
+
+This is offline application-level acceptance, not evidence of Cloud Run
+session behavior or deployed multi-instance isolation.
+
+Session directories are allocated even for read-only sessions and have
+no reliable application-level teardown guarantee. Directories can
+accumulate during an instance lifetime. Their contents are ephemeral
+and may be lost after instance recycling or session restart.
+
+Before deployment, verify all application write paths against the
+container runtime, bound instance memory and temporary-storage use,
+assess lifecycle and cleanup controls, and independently verify session
+isolation in the deployed environment. Use synthetic data only.
 
 ## 7. Security boundaries
 
@@ -133,7 +153,9 @@ Deployment acceptance requires independent evidence that:
 - Synthetic reviewer workflows produce visible results.
 - No live-provider calls occur in deterministic mode.
 - No real personal data or credentials are required.
-- Ephemeral storage limitations are accurately documented.
+- Ephemeral storage limitations, temporary-directory accumulation,
+  session-restart data loss, and instance lifecycle controls are
+  accurately documented and operationally assessed.
 - Operational errors do not expose secrets.
 - The deployment can be safely disabled or rolled back.
 
@@ -193,11 +215,20 @@ Verified local evidence includes:
 - Verified packaging file hashes and clean post-commit state.
 
 These results establish local container functionality only.
-The application uses /app/job_hunt_assistant/data for local
-filesystem-backed artifacts and history. Container-local
-storage is ephemeral in the proposed Cloud Run deployment;
-durability, backup, cross-instance consistency, and isolation
-between separate sessions are not established by local tests.
+The earlier local Docker acceptance exercised filesystem-backed
+artifacts and history under /app/job_hunt_assistant/data. That
+evidence establishes local container functionality, not the
+subsequently accepted Streamlit session-isolation behavior.
+
+The accepted Streamlit application now explicitly routes its
+preparation artifacts and history to session-scoped temporary
+directories. Offline tests establish independent-session isolation,
+rerun stability, mode-switch stability, and sanitized storage
+failure behavior.
+
+Container-local storage remains ephemeral. Durability, backup,
+cross-instance consistency, deployed session isolation, and
+instance-level resource lifecycle behavior are not established.
 
 Before cloud deployment, independently verify direct IAP
 availability and configuration, authenticated-only access,
