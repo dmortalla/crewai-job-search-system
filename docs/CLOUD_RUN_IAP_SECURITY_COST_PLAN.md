@@ -285,3 +285,112 @@ Production readiness remains NOT ESTABLISHED.
 The next authorization boundary is explicit owner approval
 of a separately reviewed cloud deployment configuration
 and cost exposure.
+
+## Step 180-182: Cloud Run Region and Cost Research
+
+### Research classification
+
+This section records public-documentation findings and offline cost
+calculations. It is not evidence of cloud deployment, account-specific
+configuration, verified billing, or production readiness.
+
+### Provisional deployment region
+
+- Preferred region: Dallas (`us-south1`).
+- Comparison regions: Iowa (`us-central1`) and Northern Virginia (`us-east4`).
+- These regions were identified as supported Cloud Run Tier 1 locations.
+- Actual latency, regional availability, billing eligibility, and total
+  operating cost have not been measured or independently accepted.
+
+### Proposed Cloud Run configuration
+
+| Setting | Provisional value |
+| --- | --- |
+| Platform | Google Cloud Run |
+| Region | `us-south1` |
+| Application | Streamlit |
+| CPU | 1 vCPU |
+| Memory | 1 GiB |
+| Minimum instances | 0 |
+| Maximum instances | 1 |
+| Concurrency | 1 |
+| Billing model | Request-based |
+| Authentication | Direct Cloud Run IAP |
+| Operator access | One explicitly authorized identity |
+| Initial application mode | Deterministic synthetic demo |
+| Monthly cost target | USD 5, provisional |
+
+Individual configuration settings were identified as supported through
+public documentation. Combined application behavior remains untested.
+
+### Offline monthly cost calculations
+
+Assumptions:
+
+- One vCPU and one GiB of memory.
+- Reference CPU price: USD 0.000024 per vCPU-second.
+- Reference memory price: USD 0.0000025 per GiB-second.
+- Reference request price: USD 0.40 per million requests.
+- No free-tier benefits applied to the conservative sensitivity estimates.
+- Ancillary charges are hypothetical allowances, not provider quotations.
+
+| Scenario | Active hours | Requests | Gross estimate | With hypothetical USD 2 ancillary allowance |
+| --- | ---: | ---: | ---: | ---: |
+| Light | 5 | 1,000 | USD 0.48 | USD 2.48 |
+| Moderate | 30 | 10,000 | USD 2.87 | USD 4.87 |
+| Heavy | 100 | 100,000 | USD 9.58 | USD 11.58 |
+
+The light and moderate scenarios remain below the provisional USD 5
+monthly target under these assumptions. Heavy usage exceeds the target.
+
+Actual billable duration for Streamlit has not been measured. The
+calculations exclude independently unverified charges for image storage,
+builds, logging, network egress, taxes, and other services.
+
+The published Cloud Run free tier may reduce qualifying costs, but
+availability of the allowance for a particular billing account is
+unverified. Budget alerts do not establish a hard spending cap.
+
+### Security and runtime considerations
+
+1. Direct IAP requires correctly configured access policies, service
+   permissions, and compatible ingress restrictions.
+2. Organization and OAuth configuration may introduce additional
+   requirements for direct IAP.
+3. Streamlit WebSocket connections require deployed timeout and
+   reconnection testing.
+4. Concurrency of one limits simultaneous HTTP requests, not the number
+   of authenticated users.
+5. Maximum instances of one is not an absolute guarantee against
+   temporary instance-count exceedance.
+6. Session-local temporary files remain ephemeral and require lifecycle
+   validation.
+7. Live/BYOK execution remains separately gated and is not accepted
+   through these offline calculations.
+
+### Public documentation references
+
+- https://cloud.google.com/run/docs/locations
+- https://cloud.google.com/run/pricing
+- https://cloud.google.com/run/docs/configuring/services/cpu
+- https://cloud.google.com/run/docs/configuring/concurrency
+- https://cloud.google.com/run/docs/configuring/max-instances
+- https://cloud.google.com/run/docs/configuring/billing-settings
+- https://cloud.google.com/run/docs/triggering/websockets
+- https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run
+- https://docs.cloud.google.com/run/docs/securing/ingress
+- https://cloud.google.com/iap/pricing
+
+### Outstanding acceptance requirements
+
+- Confirm exact Google Cloud project and billing account.
+- Validate regional pricing and actual free-tier eligibility.
+- Establish an acceptable cost-control and alerting configuration.
+- Verify IAP, OAuth, IAM, ingress, and operator access together.
+- Validate Streamlit performance, WebSockets, and session isolation.
+- Obtain separate authorization before cloud account access,
+  provisioning, deployment, billing changes, or publication.
+
+Status: PUBLIC_RESEARCH_DOCUMENTED.
+Cloud deployment: NOT_STARTED.
+Production readiness: NOT_ESTABLISHED.
