@@ -2,15 +2,27 @@
 
 ## 1. Status and authority
 
-Status: CLOUD RUN + DIRECT IAP ARCHITECTURE APPROVED; LOCAL DOCKER VERIFIED; CLOUD DEPLOYMENT NOT AUTHORIZED.
+Status (2026-11-30, STEP 227): DEPLOYED AND HOSTED-ACCEPTED (V1
+DEMONSTRATION). Private Cloud Run plus direct IAP, revision
+crewai-job-search-00008-44h. Hosted functional acceptance 11/11
+(STEP 225). Production readiness NOT ESTABLISHED. See section 13 for the
+as-deployed record.
 
-This document describes a proposed private, single-operator deployment
-of the existing Streamlit application.
+Historical status (before STEP 212): CLOUD RUN + DIRECT IAP ARCHITECTURE
+APPROVED; LOCAL DOCKER VERIFIED; CLOUD DEPLOYMENT NOT AUTHORIZED.
+Sections 2-9 and 11-12 preserve the historical plan. Use section 10
+for the current blocker status and section 13 for the deployed state and
+reviewer procedure. The historical commit-matching criterion predates
+the accepted working-tree content binding documented in section 13.
 
-It does not authorize provisioning, deployment, cloud expenditure,
-credential changes, publication changes, or production release.
+This document describes a private, single-operator deployment of the
+existing Streamlit application.
 
-Accepted source baseline:
+It does not itself authorize provisioning, deployment, cloud
+expenditure, credential changes, publication changes, or production
+release; each of those was, and remains, separately authorized.
+
+Historical source baseline before cloud deployment:
 69625ab78df31d8b500c8c7cefa5fa91f0099c45
 
 This accepted baseline includes the independently reviewed Streamlit
@@ -161,19 +173,22 @@ Deployment acceptance requires independent evidence that:
 
 ## 10. Open blockers and exclusions
 
-Stories 3–6 live Gemini acceptance:
-OPEN / UNWAIVED / EXTERNAL_PROVIDER_AVAILABILITY_BLOCK.
+Original status (kept for history):
+- Stories 3–6 live Gemini acceptance: OPEN / UNWAIVED /
+  EXTERNAL_PROVIDER_AVAILABILITY_BLOCK.
+- Live messaging semantic acceptance: OPEN.
+- Production readiness: NOT ESTABLISHED.
+- Deployment: NOT STARTED.
 
-Live messaging semantic acceptance:
-OPEN.
-
-Production readiness:
-NOT ESTABLISHED.
-
-Deployment:
-NOT STARTED.
-
-This plan does not resolve or waive those conditions.
+Current status (STEP 227):
+- Stories 3–6 live Gemini acceptance: human-accepted in the hosted
+  session of STEP 225, covering one vacancy and a full three-agent
+  generation. The direct probe succeeded after Tier 1 was enabled on
+  the key's project (STEPS 223.5-223.7). The historical provider
+  mechanism remains unverified.
+- Live messaging semantic acceptance: human-reviewed in STEP 225.
+- Deployment: COMPLETE (STEP 224, independently reviewed in STEP 224.1).
+- Production readiness: NOT ESTABLISHED.
 
 ## 11. Release decision
 
@@ -244,3 +259,94 @@ acceptance remains OPEN.
 No cloud resources, credentials, billing changes, remote
 publication, or production release are authorized by this
 documentation update.
+
+## 13. As-deployed record (STEPS 224-226)
+
+Target:
+- the dedicated hosting project (identifier withheld from the repository)
+- region us-south1
+- service crewai-job-search
+- the IAP-protected Cloud Run service URL (withheld from the repository)
+
+Revision crewai-job-search-00008-44h serves 100% of traffic. Revisions
+00001-9l5 through 00007-s2q are retained for rollback.
+
+Image and provenance:
+- Private Artifact Registry repository jobsearch-containers, tag
+  crewai-job-search-step224-a299e6c51069.
+- OCI index
+  sha256:c01bbbf5a7ddbb0490f549e6e75dd9a0fa32c00d115ce32d33350cc379b3ec12
+  and linux/amd64 manifest
+  sha256:f7cfb299248e2eb9ac0fa4e2adad6006979cf7d97fa61b968816fc26ea3b9576.
+- Built locally from an 18-file context (manifest a4221542...) that is
+  SHA-256-bound to the accepted, uncommitted working-tree candidate
+  a299e6c5....
+- Not commit-bound. No SLSA attestation. Base images pulled by tag
+  (python:3.12-slim resolved to sha256:5b5fe805...).
+
+Runtime configuration:
+- 1 CPU, 1 GiB memory, concurrency 80, request timeout 3600 s
+- revision maxScale 1, service maxScale 20, no minScale
+- CPU throttling and startup boost on; no volumes
+- the project's default Compute Engine runtime service account (identifier withheld)
+- GEMINI_AUTH_MODE=api_key
+- GEMINI_API_KEY, USAJOBS_API_KEY and USAJOBS_USER_AGENT as Secret
+  Manager references pinned to version 1
+- application settings: gemini-3.8-flash, 60-second timeout,
+  3 application attempts
+
+Access and security:
+- IAP enabled, ingress all. Unauthenticated requests are redirected to
+  Google sign-in (HTTP 302).
+- Cloud Run invoker: IAP service agent only. IAP accessor: one authorized
+  human.
+- No public principals; the registry is private.
+- The runtime service account keeps an inherited project-level Editor
+  role. This is a documented limitation and was not changed.
+
+Reviewer procedure:
+1. The authorized reviewer signs in through IAP.
+2. Use deterministic Demo mode with synthetic data. Demo requires no
+   USAJOBS or Gemini credentials or calls.
+3. With separate authorization for live calls and cost, complete the
+   [provider readiness preflight](../README.md#provider-readiness-preflight)
+   before using Live mode. See [requirements](REQUIREMENTS.md#engineering-requirements)
+   (E-025).
+4. Every action is explicit, every result is a draft, and nothing is
+   submitted or sent.
+
+Rollback: route 100% of traffic to a retained Ready revision (for
+example 00007-s2q) under separate authorization.
+
+Costs:
+- Cloud Run scales to zero.
+- Artifact Registry holds about 5.8 GB (the STEP 224 image added about
+  981 MB, roughly USD 0.10/month).
+- Gemini is billed per token on Tier 1 Prepay in the separate Gemini
+  provider project that owns the API key.
+- Budgets (alerts only, not caps): USD 20 for the hosting project, USD 5
+  for the Gemini project, and a USD 10 account-wide alert. The USD 5
+  Gemini spend cap has enforcement latency.
+- Actual spend and prepaid balance are unverified.
+
+Data: preparation history and artifacts use per-session temporary
+storage inside the container. They are not proven durable across instance
+replacement. The section 6 rule still applies: use synthetic
+demonstration data only.
+
+Hosted acceptance (STEP 225, human, 2026-11-30): 11/11 checks passed,
+including:
+- live USAJOBS retrieval of 2 of 2 vacancies
+- announcement 894538900, Program Analyst, Veterans Health
+  Administration
+- a full live three-agent generation
+- four downloads received and reviewed
+- a live preparation record at 22:23:45Z
+- Demo/Live reset and history isolation
+- no manual retries or external submissions reported
+
+STEP 226 read-only diagnostics found zero HTTP 4xx/5xx responses, zero
+WARNING-or-higher entries and zero Gemini failure markers for the
+revision in that window. Request and WebSocket timings did not establish
+generation latency or the number of automatic provider retries. The
+historical HTTP 504s remain unverified per attempt.

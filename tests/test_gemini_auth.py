@@ -175,6 +175,9 @@ def test_adc_authentication_errors_have_safe_chained_tracebacks(monkeypatch, pha
     assert SECRET not in "".join(traceback.format_exception(caught.value))
     assert caught.value.__context__ is None
     assert caught.value.__cause__ is not None
+    if phase == "invocation":
+        assert "classified as authentication_failed" in str(caught.value)
+        assert SECRET not in str(caught.value)
 
 
 def test_usajobs_validation_remains_independent_of_auth_mode():

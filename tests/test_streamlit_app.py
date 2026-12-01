@@ -151,28 +151,32 @@ class _RejectLive:
 class _RecordLive:
     """Record accepted live calls and return controlled synthetic output."""
 
-    def __init__(self, jobs: Any) -> None:
+    def __init__(self, jobs: Any, total_matching: int = 12) -> None:
         """Start recording and store the synthetic jobs to return.
 
         Args:
             jobs: Records the mock retrieval returns.
+            total_matching: Provider-reported total the mock result carries.
         """
         self.jobs = list(jobs)
+        self.total_matching = total_matching
         self.search_calls: list[dict[str, Any]] = []
         self.workflow_calls: list[dict[str, Any]] = []
 
-    def search(self, *args: Any, **kwargs: Any) -> list[USAJobsJob]:
-        """Record the accepted retrieval arguments and return the jobs.
+    def search(self, *args: Any, **kwargs: Any) -> usajobs_api.USAJobsSearchResult:
+        """Record the accepted retrieval arguments and return the result.
 
         Args:
             *args: Positional arguments from the interface.
             **kwargs: Keyword arguments from the interface.
 
         Returns:
-            The stored synthetic announcement records.
+            The stored synthetic search result with its provider total.
         """
         self.search_calls.append(dict(kwargs))
-        return list(self.jobs)
+        return usajobs_api.USAJobsSearchResult(
+            jobs=tuple(self.jobs), total_matching=self.total_matching
+        )
 
     def generate(self, **kwargs: Any) -> orchestrator.WorkflowResult:
         """Record the accepted workflow arguments and return mock material.
@@ -334,6 +338,109 @@ def test_app_module_imports_without_external_side_effects(
     assert len(module._demo_jobs()) == 5
 
 
+def test_approved_branding_elements_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The approved branding hierarchy renders exactly as specified.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    _redirect(tmp_path, monkeypatch)
+    _guard_live(monkeypatch)
+    at = _app_run()
+    assert [str(element.value) for element in at.title] == [
+        "Federal Job Search & Application Assistant"
+    ]
+    merged_subtitle = (
+        "A Grounded Multi-Agent AI System for Federal Job Discovery and "
+        "Application Preparation — Powered by CrewAI, Gemini, and USAJOBS"
+    )
+    assert merged_subtitle in [str(element.value) for element in at.subheader]
+    rendered = _page_text(at)
+    assert (
+        "A Grounded Multi-Agent AI System Powered by CrewAI, Gemini, "
+        "and USAJOBS"
+    ) not in rendered
+    assert (
+        "AI-powered federal job discovery and grounded application "
+        "preparation."
+    ) not in rendered
+    captions = "\n".join(str(element.value) for element in at.caption)
+    assert (
+        "Search federal job openings through USAJOBS, analyze your "
+        "qualifications, generate tailored application materials, and "
+        "manage your application preparation history."
+    ) in captions
+    assert (
+        "An independent application. Not affiliated with or endorsed by "
+        "the U.S. government."
+    ) in captions
+    import job_hunt_assistant.streamlit_app as module
+
+    assert module.APP_TITLE == "Federal Job Search & Application Assistant"
+    assert module.APP_SUBTITLE == merged_subtitle
+
+
+def test_candidate_text_area_instruction_suppression_is_scoped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The Ctrl+Enter hint suppression targets only candidate text areas.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+    at = _app_run()
+    styles = [
+        str(element.value)
+        for element in at.markdown
+        if "InputInstructions" in str(element.value)
+    ]
+    assert len(styles) == 1
+    style = styles[0]
+    assert "display:none" in style
+    for key in ("resume_text", "candidate_bio", "keyword", "location"):
+        assert f'.st-key-{key} [data-testid="InputInstructions"]' in style
+    assert "stTextInput" not in style
+    assert "stTextArea" not in style
+    assert style.count("InputInstructions") == 4
+    assert {element.label for element in at.text_area} >= {
+        "Resume text",
+        "Professional bio",
+    }
+    # Candidate input behavior is unchanged: entered values remain
+    # available to the explicit generation control without any keyboard
+    # submission step, and candidate text entry starts no provider work.
+    at = _search(at)
+    at = _select(at, count=1)
+    at.text_area(key="resume_text").set_value("Resume-only fact.").run(
+        timeout=TIMEOUT
+    )
+    at.text_area(key="candidate_bio").set_value("Bio-only fact.").run(
+        timeout=TIMEOUT
+    )
+    at = _generate(at)
+    assert at.session_state["generated_results"]
+    draft = list(at.session_state["generated_results"].values())[0]
+    assert draft.demo is True
+    assert draft.result.resume_summary.startswith(
+        "DETERMINISTIC REVIEWER DEMO:"
+    )
+    guard.assert_never_called()
+    # Render placement: the style block precedes every affected input.
+    source = (
+        Path(__file__).parents[1] / "job_hunt_assistant" / "streamlit_app.py"
+    ).read_text(encoding="utf-8")
+    main_body = source[source.index("def main()"):]
+    style_call = main_body.index("INPUT_INSTRUCTION_STYLE")
+    assert style_call < main_body.index("_job_search_block(mode)")
+    assert style_call < main_body.index("key=RESUME_KEY")
+
+
 def test_deterministic_mode_needs_no_credentials(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -457,7 +564,7 @@ def test_empty_search_result_is_explained(
 ):
     """An empty retrieval result is explained, never silently ignored."""
     _redirect(tmp_path, monkeypatch)
-    recorded = _RecordLive([])
+    recorded = _RecordLive([], total_matching=0)
     monkeypatch.setattr(usajobs_api, "fetch_usajobs", recorded.search)
     at = _app_run()
     at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
@@ -522,6 +629,9 @@ def test_live_search_uses_the_accepted_usajobs_function(
     assert arguments["location"] == LOCATION
     assert arguments["results_per_page"] == 5
     assert at.session_state["search_results"]
+    message = at.session_state["search_message"]
+    assert "Retrieved 5 announcement(s) from USAJobs." in message
+    assert "USAJOBS reports 12 total matching announcements." in message
 
 
 def test_live_generation_uses_the_accepted_orchestrator_function(
@@ -748,6 +858,7 @@ def test_independent_sessions_do_not_expose_saved_history(
     assert storage_a.is_relative_to(directory)
     records = tracking.read_application_history(data_dir=storage_a)
     assert len(records) == 1
+    assert records[0].execution_mode == tracking.EXECUTION_MODE_DETERMINISTIC
     saved_title = records[0].job_title
     assert saved_title in _page_text(session_a)
     letters_a = list((storage_a / "cover_letters").glob("*.txt"))
@@ -845,7 +956,11 @@ def test_history_reads_accepted_story_records(
     at = _app_run()
     session_dir = at.session_state["session_storage_dir"]
     tracking.log_application(
-        "Stored Job", "Stored Agency", "Stored summary", data_dir=session_dir
+        "Stored Job",
+        "Stored Agency",
+        "Stored summary",
+        execution_mode=tracking.EXECUTION_MODE_DETERMINISTIC,
+        data_dir=session_dir,
     )
     at.run(timeout=TIMEOUT)
     body = _page_text(at)
@@ -854,6 +969,7 @@ def test_history_reads_accepted_story_records(
     assert "Stored Agency" in body
     assert "materials_generated" in body
     assert "not saved" in body
+    assert "Execution mode: deterministic." in body
     assert tracking.HISTORY_COLUMNS[4] == "cover_letter_artifact"
     assert (session_dir / "applications_log.csv").exists()
     assert tracking.read_application_history() == []
@@ -1028,6 +1144,188 @@ def test_mode_switch_clears_previous_mode_state(
         (at.session_state["session_storage_dir"] / "cover_letters").glob("*.txt")
     )
 
+
+def test_mode_change_establishes_a_fresh_working_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Both mode transitions clear transient state and reset working inputs.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+    at = _generate(_select(_search(_app_run()), count=1))
+    at.text_input(key="keyword").set_value("custom keyword").run(timeout=TIMEOUT)
+    at.text_input(key="location").set_value("custom location").run(timeout=TIMEOUT)
+    at.text_area(key="resume_text").set_value("Resume-only fact.").run(
+        timeout=TIMEOUT
+    )
+    at.text_area(key="candidate_bio").set_value("Bio-only fact.").run(
+        timeout=TIMEOUT
+    )
+    at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
+    assert at.session_state["search_results"] == []
+    assert at.session_state["search_message"] == ""
+    assert at.session_state["search_error"] == ""
+    assert at.session_state["generated_results"] == {}
+    assert at.session_state["generation_failures"] == {}
+    assert at.session_state["persisted_artifacts"] == {}
+    assert at.text_input(key="keyword").value == "analyst"
+    assert at.text_input(key="location").value == "remote"
+    assert at.text_area(key="resume_text").value == ""
+    assert at.text_area(key="candidate_bio").value == ""
+    assert at.multiselect == []
+    guard.assert_never_called()
+    at.sidebar.radio[0].set_value(DEMO_MODE).run(timeout=TIMEOUT)
+    assert at.session_state["search_results"] == []
+    assert at.session_state["generated_results"] == {}
+    assert at.text_input(key="keyword").value == "analyst"
+    assert at.text_input(key="location").value == "remote"
+    assert at.text_area(key="resume_text").value == ""
+    assert at.text_area(key="candidate_bio").value == ""
+    at = _search(at)
+    assert len(at.session_state["search_results"]) == 5
+    guard.assert_never_called()
+
+
+def test_same_mode_reruns_preserve_valid_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Ordinary reruns without a mode change keep valid working state.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+    at = _generate(_select(_search(_app_run()), count=1))
+    at.text_input(key="keyword").set_value("custom keyword").run(timeout=TIMEOUT)
+    at.text_area(key="resume_text").set_value("Resume-only fact.").run(
+        timeout=TIMEOUT
+    )
+    expected_results = list(at.session_state["search_results"])
+    at.run(timeout=TIMEOUT)
+    at.run(timeout=TIMEOUT)
+    assert at.session_state["search_results"] == expected_results
+    assert at.session_state["generated_results"]
+    assert at.session_state["persisted_artifacts"] == {}
+    assert at.text_input(key="keyword").value == "custom keyword"
+    assert at.text_area(key="resume_text").value == "Resume-only fact."
+    guard.assert_never_called()
+
+
+def test_live_results_never_enter_the_deterministic_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Live-mode results and drafts are dropped when the mode changes back.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and the live seams.
+    """
+    _redirect(tmp_path, monkeypatch)
+    recorded = _RecordLive(_demo_jobs())
+    monkeypatch.setattr(usajobs_api, "fetch_usajobs", recorded.search)
+    monkeypatch.setattr(orchestrator, "run_job_search", recorded.generate)
+    at = _app_run()
+    at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
+    at = _search(at)
+    assert len(at.session_state["search_results"]) == 5
+    at = _select(at, count=1)
+    at.text_area(key="resume_text").set_value("Resume-only fact.").run(
+        timeout=TIMEOUT
+    )
+    at.text_area(key="candidate_bio").set_value("Bio-only fact.").run(
+        timeout=TIMEOUT
+    )
+    at = _generate(at)
+    assert at.session_state["generated_results"]
+    assert len(recorded.search_calls) == 1
+    assert len(recorded.workflow_calls) == 1
+    at.sidebar.radio[0].set_value(DEMO_MODE).run(timeout=TIMEOUT)
+    assert at.session_state["search_results"] == []
+    assert at.session_state["search_message"] == ""
+    assert at.session_state["search_error"] == ""
+    assert at.session_state["generated_results"] == {}
+    assert at.session_state["generation_failures"] == {}
+    assert at.session_state["persisted_artifacts"] == {}
+    assert at.multiselect == []
+    assert "Synthetic Analyst 1 (Mock)" not in _page_text(at)
+    assert at.text_area(key="resume_text").value == ""
+    assert at.text_area(key="candidate_bio").value == ""
+    # The mode change itself started no provider work of its own.
+    assert len(recorded.search_calls) == 1
+    assert len(recorded.workflow_calls) == 1
+
+
+def test_history_presentation_is_mode_specific_and_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """History rows group by provenance and survive both mode transitions.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    _redirect(tmp_path, monkeypatch)
+    _guard_live(monkeypatch)
+    at = _app_run()
+    session_dir = at.session_state["session_storage_dir"]
+    path = session_dir / tracking.HISTORY_FILENAME
+    legacy_row = (
+        "2026-01-01T00:00:00+00:00,Legacy Job,Legacy Agency,Legacy summary,,"
+        "materials_generated"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        ",".join(tracking.HISTORY_COLUMNS) + "\n" + legacy_row + "\n",
+        encoding="utf-8",
+    )
+    tracking.log_application(
+        "Demo Job",
+        "Demo Agency",
+        "Demo summary",
+        execution_mode=tracking.EXECUTION_MODE_DETERMINISTIC,
+        data_dir=session_dir,
+    )
+    tracking.log_application(
+        "Live Job",
+        "Live Agency",
+        "Live summary",
+        execution_mode=tracking.EXECUTION_MODE_LIVE,
+        data_dir=session_dir,
+    )
+    at.run(timeout=TIMEOUT)
+    body = _page_text(at)
+    assert "Demo Job" in body
+    assert "Live Job" not in body
+    assert "Legacy Job" in body
+    assert "1 saved record(s) belong to the other execution mode" in body
+    assert "Unclassified history: 1 earlier record(s)" in body
+    assert "never classified as live" in body
+    at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
+    body = _page_text(at)
+    assert "Live Job" in body
+    assert "Demo Job" not in body
+    assert "Legacy Job" in body
+    records = tracking.read_application_history(data_dir=session_dir)
+    assert [record.execution_mode for record in records] == [
+        tracking.EXECUTION_MODE_UNKNOWN,
+        tracking.EXECUTION_MODE_DETERMINISTIC,
+        tracking.EXECUTION_MODE_LIVE,
+    ]
+    assert "Legacy Job" in path.read_text(encoding="utf-8")
+    at.sidebar.radio[0].set_value(DEMO_MODE).run(timeout=TIMEOUT)
+    body = _page_text(at)
+    assert "Demo Job" in body
+    assert "Live Job" not in body
+    assert "Legacy Job" in body
+    assert len(tracking.read_application_history(data_dir=session_dir)) == 3
+
+
 def test_all_reviewer_actions_use_native_primary_button_type() -> None:
     """Keep the approved blue action hierarchy on native Streamlit controls."""
     source_path = (
@@ -1057,3 +1355,229 @@ def test_search_inputs_expose_real_editable_defaults(
 
     assert at.text_input(key="keyword").value == "analyst"
     assert at.text_input(key="location").value == "remote"
+
+
+_WORKING_INPUTS = (
+    ("text_input", "keyword", "analyst"),
+    ("text_input", "location", "remote"),
+    ("text_area", "resume_text", ""),
+    ("text_area", "candidate_bio", ""),
+)
+
+
+def _fill_working_inputs(at: AppTest, marker: str) -> AppTest:
+    """Enter distinctive synthetic values into all four working inputs.
+
+    Args:
+        at: The running application instance.
+        marker: Distinctive synthetic text embedded in every value.
+
+    Returns:
+        The running instance after the input reruns.
+    """
+    for kind, key, _ in _WORKING_INPUTS:
+        getattr(at, kind)(key=key).set_value(f"{marker} {key}").run(
+            timeout=TIMEOUT
+        )
+    return at
+
+
+def _assert_inputs_reset_and_pushed_to_browser(at: AppTest) -> None:
+    """Require server values AND the browser-bound protos to hold defaults.
+
+    The rendered widget proto is what the server sends to the browser. Its
+    ``set_value`` flag is the Streamlit 1.65.0 instruction that makes the
+    frontend replace the text it is displaying; without it the browser keeps
+    the stale text and sends it back on the next rerun.
+
+    Args:
+        at: The running instance right after a mode change.
+    """
+    for kind, key, default in _WORKING_INPUTS:
+        widget = getattr(at, kind)(key=key)
+        assert at.session_state[key] == default
+        assert widget.value == default
+        assert widget.proto.set_value is True
+        assert widget.proto.value == default
+
+
+def test_mode_reset_overrides_the_browser_held_values_in_both_directions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A mode change pushes the reset defaults to the browser, both ways.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and the live seams.
+    """
+    _redirect(tmp_path, monkeypatch)
+    recorded = _RecordLive(_demo_jobs())
+    monkeypatch.setattr(usajobs_api, "fetch_usajobs", recorded.search)
+    monkeypatch.setattr(orchestrator, "run_job_search", recorded.generate)
+    at = _fill_working_inputs(_app_run(), "STALE-DEMO")
+    at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
+    _assert_inputs_reset_and_pushed_to_browser(at)
+    # A later roundtrip and search cannot restore the stale values.
+    at.run(timeout=TIMEOUT)
+    at.button(key="search::run").click().run(timeout=TIMEOUT)
+    for kind, key, default in _WORKING_INPUTS:
+        assert getattr(at, kind)(key=key).value == default
+    assert recorded.search_calls == [
+        {"keyword": "analyst", "location": "remote", "results_per_page": 5}
+    ]
+    # Generation consumes only the values entered after the mode change.
+    at = _select(at, count=1)
+    at.text_area(key="resume_text").set_value("FRESH-LIVE resume").run(
+        timeout=TIMEOUT
+    )
+    at.text_area(key="candidate_bio").set_value("FRESH-LIVE bio").run(
+        timeout=TIMEOUT
+    )
+    at = _generate(at)
+    assert len(recorded.workflow_calls) == 1
+    call = recorded.workflow_calls[0]
+    assert call["resume_text"] == "FRESH-LIVE resume"
+    assert call["user_bio"] == "FRESH-LIVE bio"
+    assert "STALE" not in repr(recorded.workflow_calls)
+    # Reverse direction, populated, back to deterministic mode.
+    at = _fill_working_inputs(at, "STALE-LIVE")
+    at.sidebar.radio[0].set_value(DEMO_MODE).run(timeout=TIMEOUT)
+    _assert_inputs_reset_and_pushed_to_browser(at)
+    assert at.session_state["generated_results"] == {}
+    assert at.session_state["search_results"] == []
+    # The mode changes themselves started no provider work.
+    assert len(recorded.search_calls) == 1
+    assert len(recorded.workflow_calls) == 1
+
+
+def test_same_mode_reruns_never_override_browser_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Without a mode change the server never forces values onto the browser.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and seam guards.
+    """
+    _redirect(tmp_path, monkeypatch)
+    guard = _guard_live(monkeypatch)
+    at = _fill_working_inputs(_app_run(), "KEEP")
+    at.run(timeout=TIMEOUT)
+    for kind, key, _ in _WORKING_INPUTS:
+        widget = getattr(at, kind)(key=key)
+        assert widget.value == f"KEEP {key}"
+        assert widget.proto.set_value is False
+    guard.assert_never_called()
+
+
+def _preview_rows(at: AppTest) -> list[dict[str, str]]:
+    """Return the retrieved-vacancy preview rows, or an empty list.
+
+    Args:
+        at: The running application instance.
+
+    Returns:
+        One dictionary per preview row, keyed by column name.
+    """
+    for table in at.table:
+        frame = table.value
+        if "Announcement" in frame.columns:
+            return [
+                {column: str(frame.at[index, column]) for column in frame.columns}
+                for index in frame.index
+            ]
+    return []
+
+
+def test_retrieved_vacancy_preview_matches_the_selectable_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The preview lists exactly the validated, selectable announcements.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and the live seams.
+    """
+    _redirect(tmp_path, monkeypatch)
+    jobs = [
+        *_demo_jobs()[:2],
+        USAJobsJob(
+            job_id="LIVE-NO-META",
+            title="Synthetic Untagged Role (Mock)",
+            url="",
+            agency="",
+            location="",
+        ),
+    ]
+    recorded = _RecordLive(jobs, total_matching=42)
+    monkeypatch.setattr(usajobs_api, "fetch_usajobs", recorded.search)
+    monkeypatch.setattr(orchestrator, "run_job_search", recorded.generate)
+    at = _app_run()
+    at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
+    assert _preview_rows(at) == []
+    at = _search(at)
+    assert len(recorded.search_calls) == 1
+    rows = _preview_rows(at)
+    assert rows == [
+        {
+            "Announcement": job.job_id,
+            "Job title": job.title,
+            "Agency": job.agency or "Not listed",
+            "Location": job.location or "Not listed",
+        }
+        for job in jobs
+    ]
+    assert list(at.multiselect[0].options) == [
+        f"{row['Announcement']} | {row['Job title']}" for row in rows
+    ]
+    body = _page_text(at)
+    assert "Retrieved 3 announcement(s)" in body
+    assert "42 total matching" in body
+    # Reruns and selection reuse the stored results: no further retrieval.
+    at = _select(at, count=1)
+    at.run(timeout=TIMEOUT)
+    assert _preview_rows(at) == rows
+    assert len(recorded.search_calls) == 1
+    # The preview clears with the mode change.
+    at.sidebar.radio[0].set_value(DEMO_MODE).run(timeout=TIMEOUT)
+    assert _preview_rows(at) == []
+    # Deterministic mode previews its synthetic announcements too.
+    at.button(key="search::run").click().run(timeout=TIMEOUT)
+    assert [row["Announcement"] for row in _preview_rows(at)] == [
+        f"DEMO-JOB-{index:04d}" for index in range(1, 6)
+    ]
+    assert len(recorded.search_calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("total_matching", "notice"),
+    [
+        (0, "No matching announcements were returned"),
+        (37, "No announcements were returned in this page"),
+    ],
+)
+def test_empty_live_search_shows_no_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total_matching: int, notice: str
+):
+    """An empty page preserves the validated total and omits the preview.
+
+    Args:
+        tmp_path: pytest's per-test temporary directory.
+        monkeypatch: Fixture used for the redirections and the live seams.
+        total_matching: Number of matches reported by USAJOBS.
+        notice: Expected explanation of the empty page.
+    """
+    _redirect(tmp_path, monkeypatch)
+    recorded = _RecordLive([], total_matching=total_matching)
+    monkeypatch.setattr(usajobs_api, "fetch_usajobs", recorded.search)
+    monkeypatch.setattr(orchestrator, "run_job_search", recorded.generate)
+    at = _app_run()
+    at.sidebar.radio[0].set_value(LIVE_MODE).run(timeout=TIMEOUT)
+    at = _search(at)
+    body = _page_text(at)
+    assert notice in body
+    assert "Retrieved 0 announcement(s)" in body
+    assert f"USAJOBS reports {total_matching} total matching announcements." in body
+    assert _preview_rows(at) == []
+    assert at.multiselect == []
+    assert len(recorded.search_calls) == 1

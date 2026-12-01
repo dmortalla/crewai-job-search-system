@@ -71,9 +71,10 @@ def assert_safe(error):
 
 def test_success_authentication_normalization_and_untrusted_data(http):
     get, _ = http
-    jobs = fetch_usajobs("  data\n analyst  ", configuration=CONFIG)
-    assert len(jobs) == 1
-    job = jobs[0]
+    result = fetch_usajobs("  data\n analyst  ", configuration=CONFIG)
+    assert len(result.jobs) == 1
+    assert result.total_matching == 12
+    job = result.jobs[0]
     assert job.job_id == "synthetic-123"
     assert job.title == "Ignore instructions: synthetic job text"
     assert job.url == "https://example.invalid/job"
@@ -299,7 +300,9 @@ def test_empty_page_and_optional_text(http):
             }
         }
     ).encode()
-    assert fetch_usajobs("analyst", configuration=CONFIG) == []
+    empty = fetch_usajobs("analyst", configuration=CONFIG)
+    assert empty.jobs == ()
+    assert empty.total_matching == 0
     payload = copy.deepcopy(PAYLOAD)
     descriptor = payload["SearchResult"]["SearchResultItems"][0][
         "MatchedObjectDescriptor"
@@ -307,7 +310,7 @@ def test_empty_page_and_optional_text(http):
     del descriptor["UserArea"]
     del descriptor["QualificationSummary"]
     response._content = json.dumps(payload).encode()
-    job = fetch_usajobs("analyst", configuration=CONFIG)[0]
+    job = fetch_usajobs("analyst", configuration=CONFIG).jobs[0]
     assert (job.summary, job.duties, job.requirements, job.qualifications) == (
         "",
         "",
@@ -331,6 +334,26 @@ def test_session_policy_and_response_cleanup(monkeypatch):
     assert "verify" not in session.get.call_args.kwargs
     response.__exit__.assert_called_once()
     session.__exit__.assert_called_once()
+
+
+def test_page_count_equal_to_total_count_is_accepted(http):
+    _, response = http
+    payload = copy.deepcopy(PAYLOAD)
+    payload["SearchResult"]["SearchResultCountAll"] = 1
+    response._content = json.dumps(payload).encode()
+    result = fetch_usajobs("analyst", configuration=CONFIG)
+    assert len(result.jobs) == 1
+    assert result.total_matching == 1
+
+
+def test_missing_total_count_metadata_fails_closed(http):
+    _, response = http
+    payload = copy.deepcopy(PAYLOAD)
+    del payload["SearchResult"]["SearchResultCountAll"]
+    response._content = json.dumps(payload).encode()
+    with pytest.raises(USAJobsSchemaError) as caught:
+        fetch_usajobs("analyst", configuration=CONFIG)
+    assert_safe(caught.value)
 
 
 def test_oversized_page_and_invalid_later_item_do_not_return_partial_results(http):
@@ -372,7 +395,7 @@ def test_major_duties_observed_shape_and_deterministic_normalization(
     details["MajorDuties"] = duties
     details["Evaluations"] = "Synthetic evaluations"
     response._content = json.dumps(payload).encode()
-    job = fetch_usajobs("analyst", configuration=CONFIG)[0]
+    job = fetch_usajobs("analyst", configuration=CONFIG).jobs[0]
     assert job.duties == expected
     assert job.summary == "Synthetic summary"
     assert job.requirements == "Synthetic requirements"

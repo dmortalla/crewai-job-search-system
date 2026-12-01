@@ -4,6 +4,7 @@ The private chat client is never included in the adapter's repr/serialization.
 No model call occurs during construction. Tracing and tool invocation are denied.
 """
 
+import logging
 from random import uniform
 from time import sleep
 from typing import Any
@@ -16,6 +17,7 @@ from google.auth.exceptions import GoogleAuthError
 from google.genai.errors import APIError
 from langchain_core.messages import AIMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai import chat_models as google_chat_models
 from langchain_google_genai._common import GoogleGenerativeAIError
 from langsmith import tracing_context
 from pydantic import PrivateAttr, SecretStr
@@ -28,6 +30,75 @@ GEMINI_MAX_OUTPUT_TOKENS = 4096
 GEMINI_MAX_ATTEMPTS = 3
 GEMINI_INITIAL_BACKOFF = 1.0
 GEMINI_MAX_BACKOFF = 4.0
+
+_LOGGER = logging.getLogger(__name__)
+
+# Fixed, value-free diagnostic vocabulary. Categories describe a validated
+# numeric provider status or a known exception identity; they never claim a
+# proven root cause. Only tokens from this module's own allowlist are emitted.
+_FAILURE_STAGE = "invocation"
+_FAILURE_CATEGORY_BY_CODE = {
+    400: "invalid_request",
+    401: "authentication_failed",
+    403: "permission_denied",
+    404: "resource_not_found",
+    429: "rate_or_quota_limit",
+    500: "service_unavailable",
+    502: "service_unavailable",
+    503: "service_unavailable",
+    504: "service_unavailable",
+}
+_UNKNOWN_CATEGORY = "unknown_provider_failure"
+_TIMEOUT_CATEGORY = "read_timeout"
+_AUTHENTICATION_CATEGORY = "authentication_failed"
+_TYPE_TOKENS_BY_EXCEPTION = (
+    ((httpx.ReadTimeout, httpx2.ReadTimeout), "timeout_exception"),
+    (httpx.ConnectTimeout, "connection_timeout_exception"),
+    ((GoogleAuthError,), "google_auth_exception"),
+    ((APIError,), "api_error_exception"),
+    ((GoogleGenerativeAIError,), "sdk_exception"),
+    ((httpx.HTTPError, httpx2.HTTPError), "transport_exception"),
+    ((ValueError,), "value_exception"),
+)
+_UNKNOWN_TYPE_TOKEN = "unrecognized_exception"
+
+# The installed LangChain Google integration translates the provider SDK's
+# client errors (HTTP 400, 401, 403, 404, and 429) into dedicated exception
+# classes. Those translated classes carry no numeric status code and are not
+# provider APIError instances, yet they are what the production path actually
+# raises for a client-side provider failure. They are therefore recognized by
+# exception identity only, never by their message, so the fixed vocabulary
+# stays reachable in production. Names are resolved defensively so an SDK
+# version that lacks one family simply falls back to the unknown category.
+_LANGCHAIN_CLIENT_ERROR_CATEGORIES = (
+    ("GoogleInvalidRequestError", "invalid_request"),
+    ("GoogleAuthenticationError", "authentication_failed"),
+    ("GooglePermissionDeniedError", "permission_denied"),
+    ("GoogleModelNotFoundError", "resource_not_found"),
+    ("GoogleRateLimitError", "rate_or_quota_limit"),
+)
+
+
+def _client_error_categories() -> tuple[
+    tuple[tuple[type[BaseException], ...], str], ...
+]:
+    """Resolve the installed SDK's translated client-error families.
+
+    Returns:
+        A tuple of ``(exception_families, category)`` pairs for every
+        translated client-error family the installed SDK provides. Each family
+        holds the single recognized exception class. No message is read and no
+        category is derived from provider text.
+    """
+    resolved = []
+    for name, category in _LANGCHAIN_CLIENT_ERROR_CATEGORIES:
+        family = getattr(google_chat_models, name, None)
+        if isinstance(family, type) and issubclass(family, BaseException):
+            resolved.append(((family,), category))
+    return tuple(resolved)
+
+
+_CLIENT_ERROR_CATEGORIES = _client_error_categories()
 
 
 def _is_transient(error: Exception) -> bool:
@@ -43,6 +114,46 @@ def _is_transient(error: Exception) -> bool:
 def _retry_delay(attempt: int) -> float:
     base = min(GEMINI_MAX_BACKOFF, GEMINI_INITIAL_BACKOFF * 2**attempt)
     return uniform(0.75 * base, base)
+
+
+def _failure_diagnostic(error: Exception) -> tuple[str, int | None, str]:
+    """Classify one provider exception with value-free evidence only.
+
+    Args:
+        error: The caught provider or transport exception. Its message is
+            never read.
+
+    Returns:
+        A ``(category, status_code, type_token)`` tuple. The category comes
+        only from a validated numeric status code or a known exception
+        identity and stays within the module's fixed vocabulary, falling back
+        to ``unknown_provider_failure`` when the evidence cannot discriminate.
+        The status code is returned only when it is an ``APIError`` carrying a
+        genuine ``int`` in the HTTP range. The type token comes only from the
+        fixed exception-identity allowlist above. The installed SDK's
+        translated client-error families are recognized by identity, so a
+        client-side provider failure keeps its coarse category even though
+        those classes carry no numeric status code.
+    """
+    status = None
+    category = _UNKNOWN_CATEGORY
+    if isinstance(error, APIError) and type(error.code) is int:
+        if 100 <= error.code <= 599:
+            status = error.code
+            category = _FAILURE_CATEGORY_BY_CODE.get(error.code, _UNKNOWN_CATEGORY)
+    elif isinstance(error, (httpx.ReadTimeout, httpx2.ReadTimeout)):
+        category = _TIMEOUT_CATEGORY
+    elif isinstance(error, GoogleAuthError):
+        category = _AUTHENTICATION_CATEGORY
+    else:
+        for families, mapped_category in _CLIENT_ERROR_CATEGORIES:
+            if isinstance(error, families):
+                category = mapped_category
+                break
+    for exception_types, token in _TYPE_TOKENS_BY_EXCEPTION:
+        if isinstance(error, exception_types):
+            return category, status, token
+    return category, status, _UNKNOWN_TYPE_TOKEN
 
 
 class GeminiBoundaryError(RuntimeError):
@@ -163,7 +274,11 @@ class GeminiLangChainLLM(BaseLLM):
             Non-empty text, combining text blocks if the provider returns blocks.
             Transient provider 500/502/503/504 and connection-establishment
             timeouts get at most three attempts. Delays use exponential backoff
-            with bounded jitter; SDK attempts stay at one per invocation.
+            with bounded jitter; SDK attempts stay at one per invocation. A
+            final failure emits one value-free log record and a public error
+            carrying the coarse failure category; the category reflects only
+            validated numeric status codes or known exception identities and
+            never claims a proven root cause.
 
         Raises:
             GeminiBoundaryError: Unsupported call, provider failure, or unusable
@@ -197,7 +312,12 @@ class GeminiLangChainLLM(BaseLLM):
         else:
             raise GeminiBoundaryError("Provide non-empty text model messages.")
         failed = False
+        attempts = 0
+        category = _UNKNOWN_CATEGORY
+        status = None
+        type_token = _UNKNOWN_TYPE_TOKEN
         for attempt in range(GEMINI_MAX_ATTEMPTS):
+            attempts = attempt + 1
             try:
                 with tracing_context(enabled=False):
                     result = self._chat_model.invoke(prepared, config={"callbacks": []})
@@ -211,18 +331,36 @@ class GeminiLangChainLLM(BaseLLM):
             ) as error:
                 failed = True
                 retryable = _is_transient(error)
+                # Classification reads only validated numeric codes and known
+                # exception identities; the message is never consulted and no
+                # provider exception object survives this handler.
+                category, status, type_token = _failure_diagnostic(error)
             else:
                 failed = False
                 break
-            if not retryable or attempt + 1 == GEMINI_MAX_ATTEMPTS:
+            if not retryable or attempts == GEMINI_MAX_ATTEMPTS:
                 break
             # Outside the handler: retain no provider exception across backoff
             # or in the final public error chain. Never log raw retry diagnostics.
             sleep(_retry_delay(attempt))
         if failed:
+            exhausted = attempts == GEMINI_MAX_ATTEMPTS
+            # One sanitized terminal record for the failed invocation, not one
+            # per retry. Only allowlisted diagnostic fields are emitted.
+            _LOGGER.warning(
+                "Gemini invocation failed; stage=%s category=%s status=%s "
+                "type=%s attempts=%d exhausted=%s",
+                _FAILURE_STAGE,
+                category,
+                status if status is not None else "none",
+                type_token,
+                attempts,
+                exhausted,
+            )
             raise GeminiBoundaryError(
-                "Gemini analysis failed; check authentication, API access, quota, "
-                "and service availability."
+                f"Gemini analysis failed; the provider failure was classified "
+                f"as {category} after {attempts} attempt(s). Check "
+                "authentication, API access, quota, and service availability."
             ) from GeminiBoundaryError("Sanitized Gemini invocation failure.")
         if not isinstance(result, AIMessage) or result.tool_calls:
             raise GeminiBoundaryError(

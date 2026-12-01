@@ -90,7 +90,7 @@ and Ruff 0.17.0 (`>=3.7`). Sources:
 [Streamlit](https://pypi.org/pypi/streamlit/json),
 [requests](https://pypi.org/pypi/requests/json),
 [pytest](https://pypi.org/pypi/pytest/json),
-[Ruff](https://pypi.org/pypi/ruff/json).
+[Ruff 0.17.0](https://pypi.org/pypi/ruff/0.17.0/json).
 
 The project supports `>=3.12,<3.14`; the preferred installed CPython 3.12.14
 x64 is pinned in `.python-version`. Python 3.14 is excluded by CrewAI metadata.
@@ -1552,3 +1552,253 @@ No remote push, cloud provisioning, cloud deployment, billing
 change, or production release has been authorized or performed.
 
 See docs/DEPLOYMENT_PLAN.md for the governing deployment plan.
+
+## STEP 216 Corrective Candidate (S9-FIX-01)
+
+Checkpoint: Step 212 secure credential provisioning and deployment PASSED
+(revision crewai-job-search-00005-84l, three Secret Manager-backed
+runtime references at versions/1, GEMINI_AUTH_MODE=api_key); Step 212.1
+independent deployment acceptance ACCEPT; Step 213 hosted visual and
+deterministic functional acceptance PASSED; Step 214 live USAJOBS
+retrieval SUCCEEDED (two announcements retrieved for the recorded
+query) while live Gemini generation FAILED at the first provider stage;
+Step 215 consolidated diagnosis COMPLETED (failure category
+unresolvable from prior evidence because the adapter deliberately
+discards provider detail; USAJOBS total count validated but not
+surfaced; execution-mode context gaps confirmed as behavioral).
+
+The human approved Step 216 Option A: one consolidated corrective
+candidate addressing four areas. The Builder implemented and locally
+verified the following, with the independently accepted branding
+(Step 211/211.1) preserved:
+
+- F1 execution-mode context reset: both transitions (deterministic to
+  live and live to deterministic) clear transient workflow state,
+  restore keyword/location to the accepted defaults, and clear
+  candidate resume and bio inputs; ordinary same-mode reruns preserve
+  valid state; mode changes initiate no provider action.
+- F2 history provenance: new preparation records carry explicit
+  deterministic or live provenance from the actual workflow execution
+  context; the history schema gained a final execution_mode column that
+  every new record must carry and that a legacy six-column file may
+  omit; legacy six-column files remain readable, a failure-safe
+  migration marks pre-provenance records as unknown without rewriting
+  their values, unknown and unrecognized tokens are never classified as
+  live, and the interface presents mode-specific history with an
+  explicitly labeled unclassified-history section. Saved records and
+  artifacts are never deleted by mode switching.
+- F3 sanitized Gemini failure diagnostics: the invocation boundary now
+  classifies failures into a fixed value-free vocabulary (for example
+  invalid_request, authentication_failed, permission_denied,
+  resource_not_found, rate_or_quota_limit, service_unavailable,
+  read_timeout, unknown_provider_failure) derived only from validated
+  numeric provider status codes and known exception identities; one
+  sanitized terminal log record records the actual attempt count and
+  exhausted-retry state; the public error carries the coarse category
+  with explicit non-attribution wording; no provider messages,
+  credentials, or sensitive content reach errors, logs, or the
+  interface; retry limits, timeouts, model, and SDK dependencies are
+  unchanged.
+- F4 USAJOBS total-result visibility: the already-received and
+  validated SearchResultCountAll is exposed through the retrieval
+  contract, and the retrieval banner distinguishes the number of
+  announcements retrieved from the provider-reported total; malformed
+  or missing totals still fail closed; no additional USAJOBS request,
+  no pagination, and unchanged remote/location query semantics.
+
+Offline verification: Ruff passed; focused and full suites passed with
+497 tests (470 previously accepted plus 27 new regression tests across
+mode context, history provenance, Gemini diagnostics, and USAJOBS total
+visibility); compileall exited 0. No live provider call was made.
+
+Acceptance gates: the corrective candidate is READY_FOR_REVIEW for
+independent MiniMax review; corrected-deployment and corrected hosted
+acceptance are pending separately authorized activities. The historical
+Gemini failure root cause remains UNRESOLVED and Gemini credential
+validity remains UNVERIFIED: the sanitized categories exist so the next
+authorized live acceptance can discriminate. The pre-existing
+project-level roles/editor grant on the runtime service account remains
+a documented security limitation and was not remediated. The deployed
+revision remains crewai-job-search-00005-84l; the corrective candidate
+is not deployed. No Git staging, commits, pushes, publication, or
+release milestones have occurred.
+
+## STEP 216.1 Independent Review (S9-FIX-01)
+
+An independent Reviewer/Corrector authenticated the Step 216 candidate,
+its eleven-file manifest, and all five authorized input evidence files,
+then inspected F1 through F4 directly in the source and in the tests.
+
+One material defect was found and corrected within the authorized file
+scope. The installed LangChain Google integration translates the
+provider SDK's client errors (HTTP 400, 401, 403, 404, and 429) into
+dedicated exception classes that carry no numeric status code and are not
+provider APIError instances. The Step 216 classifier recognized only
+numeric provider status codes, so every real client-side provider
+failure collapsed into unknown_provider_failure and the coarse
+categories invalid_request, authentication_failed, permission_denied,
+resource_not_found, and rate_or_quota_limit were unreachable on the live
+path. STEP 216.1 recognizes those translated families by exception
+identity only, with no message parsing, so the fixed vocabulary is now
+reachable in production without becoming more specific than the
+evidence allows. Two reviewer regressions were added (translated
+client-error classification and non-retryability), and one vacuous
+assertion in the adversarial leakage test was repaired so that standard
+error is actually inspected.
+
+One reviewer coverage gap was also closed: the live-to-deterministic
+mode transition had not been exercised with populated live results, so a
+regression test now populates live-mode results and drafts and proves
+they never enter the deterministic mode.
+
+Offline gates on the corrected candidate: Ruff passed; the full suite
+passed 500 tests with 1014 warnings (the same warning count as before
+the correction, all inherited crewai deprecations); compileall exited 0.
+No live provider request, secret access, cloud mutation, deployment, or
+Git write was performed.
+
+Reciprocal GLM verification of the corrected candidate is pending. The
+historical Gemini failure root cause remains UNRESOLVED and Gemini
+credential validity remains UNVERIFIED: the sanitized categories exist
+so the next authorized live acceptance can discriminate. The deployed
+revision remains crewai-job-search-00005-84l; the corrected candidate is
+not deployed. Corrected deployment and corrected hosted acceptance are
+pending separately authorized activities.
+
+## STEP 222 Hosted Acceptance and STEP 223B Builder Candidate (S9-FIX-03)
+
+STEP 222 (human, revision crewai-job-search-00007-s2q) was a partial
+acceptance. Live USAJOBS retrieval worked (2 announcements, provider total
+2). Live Gemini generation for 894538900 failed with service_unavailable
+after 3 attempts, so no materials and no live history record were
+produced. Switching from deterministic to live mode left all four input
+values on screen, and the stale candidate text survived a later live
+search. Keyword and Location still showed "Press Enter to apply". The
+retrieved vacancies were visible only through the selector. Steps 223 and
+223A were superseded before execution by STEP 223B.
+
+STEP 223B Builder findings and corrections (pending independent review):
+
+- Gemini: the sanitized Cloud Run record at 2026-11-30T18:13:41.013693Z on
+  revision 00007-s2q reads stage=invocation category=service_unavailable
+  status=503 type=api_error_exception attempts=3 exhausted=True. That is
+  the second validated HTTP 503 (Steps 218 and 222). Step 214's failure
+  predates the corrected diagnostics, so its status is unknown. Live
+  generation has now failed three times out of three. gemini-3.8-flash is listed as Stable on the official models
+  page (GA on 2026-09-02 according to the changelog). The effective path is
+  the Gemini Developer API (v1beta) with api_key, one SDK attempt per
+  invocation, a 60-second timeout, and thinking_level low. No application
+  integration defect was found, so no Gemini source change was made. The
+  hosting project holds no API keys, so the key belongs to a different,
+  unidentified project, and its tier, quota, and billing are unknown. The
+  root cause is still UNRESOLVED. It needs either an authorized one-request
+  provider probe or a human check of the key's project in AI Studio.
+- Mode reset (E-022): the browser now receives the reset values. A
+  regression asserts the browser-bound `set_value` flag in both directions
+  and that generation uses only text entered after the switch.
+- Input hints (E-023) and vacancy preview (E-024): implemented as
+  specified.
+
+Verification: local loopback server with mocked USAJOBS and orchestrator
+seams (no network, no credentials), driven through a real browser. Mode
+reset was checked on screen, in server-side seam arguments, after a later
+search, and at generation input, in both directions. Hint suppression was
+checked in the focused, edited state on all four fields, with a negative
+control that removed the rule. Enter commit, Tab order, and multiline
+entry still work. The preview matched the selector options exactly.
+Deterministic generation showed all four downloads, the cover-letter
+download payload matched the displayed draft, and the save produced a
+deterministic history record that stays hidden in live mode. Gates: Ruff
+passed; 505 tests passed with 1014 inherited warnings and no exclusions;
+compileall exited 0. Mocked and deterministic results are not live
+acceptance. Live generation has still never succeeded, the candidate is
+not deployed, and production readiness is not established.
+
+## STEPS 223.3-227 Provider Resolution, Deployment, Hosted Acceptance, and Release Documentation
+
+This section supersedes the "pending" statements of the STEP 223B section
+above, which are kept as the record of their time.
+
+Provider resolution (STEPS 223.3-223.8):
+- The Gemini key belongs to a separate Gemini provider project, not the
+  hosting project. That project was on the free tier.
+- The historical dashboard showed 12 requests and no output tokens.
+  That aggregate was consistent with four workflows of three attempts.
+  It did not identify the status of each attempt or establish a
+  provider-side mechanism.
+- The application kept its 60-second Gemini request timeout.
+- A human-run single request returned HTTP 503 on the free tier
+  (STEP 223.5). After Tier 1 Prepay billing was enabled (STEP 223.6;
+  USD 5 Gemini spend cap; USD 5 alert-only budget at 50/90/100%), the
+  identical request returned HTTP 200 with non-empty text (STEP 223.7).
+- The free-tier serving context is strongly supported as the historical
+  cause, not proven. The historical HTTP 504s remain unexplained per
+  attempt.
+- No model, timeout or retry change was made.
+
+Engineering acceptance (STEPS 223.8-223.10): the Builder handoff was
+independently reviewed by Codex (STEP 223.9, CORRECTED). Two corrections:
+- hint suppression scoped to the four keyed widgets
+- truthful counts for an empty page with a positive provider total
+
+The Builder then accepted them in reciprocal verification (STEP 223.10:
+ACCEPTED, no corrections). Accepted candidate manifest:
+a299e6c510697823c4dab9df1f9b8326fbb8db782ae31b297863d965a84c5ee1. Ruff
+passed; 506 tests passed with 1014 inherited warnings; compileall passed.
+
+Deployment (STEPS 224 and 224.1): one local build, one private Artifact
+Registry publication and one digest-pinned image-only deployment.
+- Revision crewai-job-search-00008-44h serves 100% from OCI index
+  sha256:c01bbbf5... (linux/amd64 sha256:f7cfb299...).
+- IAP, ingress, IAM etags, the runtime service account, secret
+  references and runtime settings are unchanged. Earlier revisions are
+  retained.
+- The image is content-bound to the uncommitted working-tree candidate;
+  it is not commit-bound and has no SLSA attestation.
+- STEP 224.1 independent operational review: ACCEPTED.
+
+Hosted functional acceptance (STEP 225, human, 2026-11-30): 11/11
+passed:
+- live USAJOBS retrieval of 2 of 2 vacancies
+- announcement 894538900, Program Analyst, Veterans Health
+  Administration
+- a successful full live three-agent CrewAI generation
+- all four downloaded files received and reviewed
+- a live preparation record saved at 22:23:45 UTC
+- Demo/Live input reset and history isolation
+- human review safeguards preserved
+- no manual retries and no external submissions
+
+STEP 226 read-only diagnostics (ACCEPTED) corroborated the result: the
+revision was Ready at 100% traffic; there were 36 request records with
+zero HTTP 4xx/5xx, zero WARNING-or-higher entries and zero sanitized
+Gemini failure markers. Success-path latency, automatic retries and
+filesystem durability were not measured.
+
+Release documentation (STEP 227): README.md was created as the release
+entry point. REQUIREMENTS.md (status rows, E-025 provider readiness
+preflight, V1 release evidence) and DEPLOYMENT_PLAN.md (status and the
+as-deployed record) were reconciled. A proposed "Career Intelligence AI"
+roadmap was recorded as future work only. No application, test or
+configuration file changed.
+
+Current state:
+- V1 is functionally demonstrated on a private hosted deployment.
+- Production readiness: NOT ESTABLISHED.
+- GitHub release, LinkedIn publication and formal project closeout: NOT
+  PERFORMED. The working-tree changes are not yet committed.
+- STEP 227.1 independent documentation review made scoped corrections.
+  Targeted reciprocal verification is pending.
+- Any public GitHub release decision follows private synchronization
+  and security clearance and requires separate authorization.
+
+Retained limitations:
+- Filesystem history is not proven durable across instance replacement.
+- Access is IAP-based and single-operator.
+- The runtime service account keeps an inherited Editor role.
+- The deployment is bound to the working tree, not a commit, with no SLSA
+  attestation and tag-pulled base images.
+- The historical provider root cause is not conclusively proven.
+- Budget alerts are not hard caps, and spend and prepaid balance are
+  unverified.
+- Generated claims require human review.

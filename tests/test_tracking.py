@@ -25,6 +25,23 @@ from job_hunt_assistant.utils import tracking
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HEADER_LINE = ",".join(tracking.HISTORY_COLUMNS)
+HEADER_LINE_V2 = ",".join(tracking.HISTORY_COLUMNS_V2)
+
+
+def _log(*args, **kwargs):
+    """Call the accepted writer with default deterministic provenance.
+
+    Args:
+        *args: Positional arguments forwarded to ``log_application``.
+        **kwargs: Keyword arguments forwarded to ``log_application``;
+            ``execution_mode`` defaults to the deterministic token unless
+            the caller supplies it explicitly.
+
+    Returns:
+        The stored preparation record.
+    """
+    kwargs.setdefault("execution_mode", tracking.EXECUTION_MODE_DETERMINISTIC)
+    return tracking.log_application(*args, **kwargs)
 ANALYSIS = "\n".join(
     f"## {heading}\nSynthetic job signal." for heading in REPORT_SECTIONS
 )
@@ -84,6 +101,14 @@ class _FailingHandle:
         """
         raise OSError("simulated write failure")
 
+    def __iter__(self):
+        """Delegate iteration to the wrapped handle.
+
+        Returns:
+            The wrapped handle's iterator, so read paths work normally.
+        """
+        return iter(self._handle)
+
     def __enter__(self) -> "_FailingHandle":
         """Enter the wrapped handle's context.
 
@@ -106,18 +131,18 @@ class _FailingHandle:
 
 
 def test_first_record_creates_the_expected_csv_schema(tmp_path):
-    tracking.log_application("Data Analyst", "Agency", "Summary", data_dir=tmp_path)
+    _log("Data Analyst", "Agency", "Summary", data_dir=tmp_path)
     path = tmp_path / tracking.HISTORY_FILENAME
     lines = path.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == HEADER_LINE
+    assert lines[0] == HEADER_LINE_V2
     assert len(lines) == 2
 
 
 def test_second_record_appends_without_replacing_the_first(tmp_path):
     path = tmp_path / tracking.HISTORY_FILENAME
-    tracking.log_application("First Job", "Agency", "First summary", data_dir=tmp_path)
+    _log("First Job", "Agency", "First summary", data_dir=tmp_path)
     original = path.read_bytes()
-    tracking.log_application(
+    _log(
         "Second Job", "Agency", "Second summary", data_dir=tmp_path
     )
     updated = path.read_bytes()
@@ -129,17 +154,17 @@ def test_second_record_appends_without_replacing_the_first(tmp_path):
 
 def test_header_appears_exactly_once(tmp_path):
     for index in range(4):
-        tracking.log_application(
+        _log(
             f"Job number {index}", "Agency", f"Summary {index}", data_dir=tmp_path
         )
     text = (tmp_path / tracking.HISTORY_FILENAME).read_text(encoding="utf-8")
-    assert text.count(HEADER_LINE) == 1
+    assert text.count(HEADER_LINE_V2) == 1
     assert len(tracking.read_application_history(data_dir=tmp_path)) == 4
 
 
 def test_multiple_preparation_records_remain_readable(tmp_path):
     for index in range(5):
-        tracking.log_application(
+        _log(
             f"Job {index}", f"Agency {index}", f"Summary {index}", data_dir=tmp_path
         )
     records = tracking.read_application_history(data_dir=tmp_path)
@@ -159,7 +184,7 @@ def test_multiple_preparation_records_remain_readable(tmp_path):
     ],
 )
 def test_field_content_round_trips_exactly(tmp_path, title, agency, summary):
-    tracking.log_application(title, agency, summary, data_dir=tmp_path)
+    _log(title, agency, summary, data_dir=tmp_path)
     record = tracking.read_application_history(data_dir=tmp_path)[0]
     assert record.job_title == title
     assert record.agency == agency
@@ -187,10 +212,15 @@ def test_field_content_round_trips_exactly(tmp_path, title, agency, summary):
     ],
 )
 def test_invalid_history_inputs_are_rejected(tmp_path, field, value):
-    arguments = {"job_title": "Title", "agency": "Agency", "resume_summary": "Summary"}
+    arguments = {
+        "job_title": "Title",
+        "agency": "Agency",
+        "resume_summary": "Summary",
+        "execution_mode": tracking.EXECUTION_MODE_DETERMINISTIC,
+    }
     arguments[field] = value
     with pytest.raises(tracking.TrackingInputError):
-        tracking.log_application(**arguments, data_dir=tmp_path)
+        _log(**arguments, data_dir=tmp_path)
     assert not (tmp_path / tracking.HISTORY_FILENAME).exists()
 
 
@@ -274,7 +304,7 @@ def test_missing_directories_are_created_safely(tmp_path):
     target = tmp_path / "deep" / "nested" / "data"
     artifact = tracking.save_cover_letter_file("body", data_dir=target)
     assert artifact.path.exists()
-    tracking.log_application("Title", "Agency", "Summary", data_dir=target)
+    _log("Title", "Agency", "Summary", data_dir=target)
     assert (target / tracking.HISTORY_FILENAME).exists()
 
 
@@ -283,7 +313,7 @@ def test_caller_controlled_data_directory_is_used(tmp_path, monkeypatch):
     monkeypatch.setattr(tracking, "DEFAULT_DATA_DIR", default)
     custom = tmp_path / "custom"
     artifact = tracking.save_cover_letter_file("body", data_dir=custom)
-    tracking.log_application("Title", "Agency", "Summary", data_dir=custom)
+    _log("Title", "Agency", "Summary", data_dir=custom)
     assert artifact.path.is_relative_to(custom)
     assert (custom / tracking.HISTORY_FILENAME).exists()
     assert not default.exists()
@@ -297,7 +327,7 @@ def test_cover_letter_content_is_stored_verbatim(tmp_path):
 
 
 def test_history_records_never_claim_an_application_was_submitted(tmp_path):
-    record = tracking.log_application("Title", "Agency", "Summary", data_dir=tmp_path)
+    record = _log("Title", "Agency", "Summary", data_dir=tmp_path)
     assert record.status == tracking.PREPARATION_STATUS
     assert "applied" not in record.status.casefold()
     assert "submitted" not in record.status.casefold()
@@ -309,7 +339,7 @@ def test_history_records_never_claim_an_application_was_submitted(tmp_path):
 def test_persistence_errors_are_content_safe(tmp_path):
     private_summary = "SECRET_RESUME_SUMMARY_CONTENT"
     with pytest.raises(tracking.TrackingInputError) as caught:
-        tracking.log_application(
+        _log(
             "Title\x00", "Agency", private_summary, data_dir=tmp_path
         )
     assert private_summary not in str(caught.value)
@@ -318,13 +348,13 @@ def test_persistence_errors_are_content_safe(tmp_path):
 
     (tmp_path / tracking.HISTORY_FILENAME).mkdir()
     with pytest.raises(tracking.TrackingStorageError) as caught:
-        tracking.log_application("Title", "Agency", private_summary, data_dir=tmp_path)
+        _log("Title", "Agency", private_summary, data_dir=tmp_path)
     assert private_summary not in str(caught.value)
     assert caught.value.__cause__ is not None
 
 
 def test_failed_append_leaves_the_existing_history_intact(tmp_path, monkeypatch):
-    tracking.log_application("First Job", "Agency", "First summary", data_dir=tmp_path)
+    _log("First Job", "Agency", "First summary", data_dir=tmp_path)
     path = tmp_path / tracking.HISTORY_FILENAME
     original = path.read_bytes()
     real_open = Path.open
@@ -337,7 +367,7 @@ def test_failed_append_leaves_the_existing_history_intact(tmp_path, monkeypatch)
 
     monkeypatch.setattr(Path, "open", failing_open)
     with pytest.raises(tracking.TrackingStorageError):
-        tracking.log_application(
+        _log(
             "Second Job", "Agency", "Second summary", data_dir=tmp_path
         )
     monkeypatch.undo()
@@ -348,7 +378,7 @@ def test_failed_append_leaves_the_existing_history_intact(tmp_path, monkeypatch)
 def test_artifact_reference_must_be_a_plain_file_name(tmp_path):
     for hostile in ("../escape.txt", "sub/dir.txt", "..", ".", "back\\slash.txt"):
         with pytest.raises(tracking.TrackingInputError):
-            tracking.log_application(
+            _log(
                 "Title",
                 "Agency",
                 "Summary",
@@ -376,6 +406,173 @@ def test_malformed_history_record_is_reported(tmp_path):
         tracking.read_application_history(data_dir=tmp_path)
 
 
+def test_new_records_carry_explicit_deterministic_provenance(tmp_path):
+    _log("Title", "Agency", "Summary", data_dir=tmp_path)
+    record = tracking.read_application_history(data_dir=tmp_path)[0]
+    assert record.execution_mode == tracking.EXECUTION_MODE_DETERMINISTIC
+    path = tmp_path / tracking.HISTORY_FILENAME
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == HEADER_LINE_V2
+    assert lines[-1].endswith("," + tracking.EXECUTION_MODE_DETERMINISTIC)
+
+
+def test_live_provenance_is_persisted_for_live_records(tmp_path):
+    _log(
+        "Title",
+        "Agency",
+        "Summary",
+        execution_mode=tracking.EXECUTION_MODE_LIVE,
+        data_dir=tmp_path,
+    )
+    record = tracking.read_application_history(data_dir=tmp_path)[0]
+    assert record.execution_mode == tracking.EXECUTION_MODE_LIVE
+
+
+def test_execution_mode_is_required_and_validated(tmp_path):
+    with pytest.raises(TypeError):
+        tracking.log_application(
+            "Title", "Agency", "Summary", data_dir=tmp_path
+        )
+    for hostile in ("demo", "LIVE", "unknown", "", "  ", None, 7, "live\x00"):
+        with pytest.raises(tracking.TrackingInputError) as caught:
+            tracking.log_application(
+                "Title",
+                "Agency",
+                "Summary",
+                execution_mode=hostile,
+                data_dir=tmp_path,
+            )
+        assert "deterministic or live" in str(caught.value)
+    assert not (tmp_path / tracking.HISTORY_FILENAME).exists()
+
+
+def _legacy_history(rows: list[str]) -> str:
+    """Build legacy six-column history text from raw CSV data rows."""
+    return HEADER_LINE + "\n" + "".join(row + "\n" for row in rows)
+
+
+def test_legacy_six_column_history_reads_as_unknown(tmp_path):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    legacy_rows = [
+        "2026-01-01T00:00:00+00:00,Old Demo Job,Old Agency,Old summary,"
+        "cover.txt,materials_generated",
+        "2026-01-02T00:00:00+00:00,Old Live Job,Old Agency,Old summary,,"
+        "materials_generated",
+    ]
+    path.write_text(_legacy_history(legacy_rows), encoding="utf-8")
+    records = tracking.read_application_history(data_dir=tmp_path)
+    assert [record.job_title for record in records] == ["Old Demo Job", "Old Live Job"]
+    assert all(
+        record.execution_mode == tracking.EXECUTION_MODE_UNKNOWN
+        for record in records
+    )
+
+
+def test_writing_to_legacy_history_migrates_it_preserving_rows_as_unknown(tmp_path):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    original_rows = [
+        "2026-01-01T00:00:00+00:00,Old Demo Job,Old Agency,Old summary,"
+        "cover.txt,materials_generated",
+    ]
+    path.write_text(_legacy_history(original_rows), encoding="utf-8")
+    original = path.read_bytes()
+    _log("New Job", "Agency", "New summary", data_dir=tmp_path)
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert lines[0] == HEADER_LINE_V2
+    # The legacy row keeps every original field verbatim and gains only the
+    # unknown-provenance token; nothing is deleted, reclassified, or rewritten.
+    assert original_rows[0] + "," + tracking.EXECUTION_MODE_UNKNOWN in text
+    records = tracking.read_application_history(data_dir=tmp_path)
+    assert [record.job_title for record in records] == ["Old Demo Job", "New Job"]
+    assert records[0].execution_mode == tracking.EXECUTION_MODE_UNKNOWN
+    assert records[1].execution_mode == tracking.EXECUTION_MODE_DETERMINISTIC
+    assert original.decode("utf-8") in text.replace(
+        "," + tracking.EXECUTION_MODE_UNKNOWN, "", 1
+    ) or all(field in text for field in original_rows[0].split(","))
+
+
+def test_mixed_legacy_and_provenance_rows_are_read_safely(tmp_path):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    legacy_row = (
+        "2026-01-01T00:00:00+00:00,Legacy Job,Legacy Agency,Legacy summary,,"
+        "materials_generated," + tracking.EXECUTION_MODE_UNKNOWN
+    )
+    provenance_row = (
+        "2026-01-02T00:00:00+00:00,Provenance Job,Agency,Summary,cover.txt,"
+        "materials_generated," + tracking.EXECUTION_MODE_DETERMINISTIC
+    )
+    path.write_text(
+        HEADER_LINE_V2 + "\n" + legacy_row + "\n" + provenance_row + "\n",
+        encoding="utf-8",
+    )
+    records = tracking.read_application_history(data_dir=tmp_path)
+    assert [record.job_title for record in records] == [
+        "Legacy Job",
+        "Provenance Job",
+    ]
+    assert records[0].execution_mode == tracking.EXECUTION_MODE_UNKNOWN
+    assert records[1].execution_mode == tracking.EXECUTION_MODE_DETERMINISTIC
+
+
+def test_unpadded_legacy_row_under_provenance_header_fails_closed(tmp_path):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    path.write_text(
+        HEADER_LINE_V2 + "\n"
+        + "2026-01-01T00:00:00+00:00,Job,Agency,Summary,,materials_generated\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(tracking.TrackingError, match="malformed"):
+        tracking.read_application_history(data_dir=tmp_path)
+
+
+def test_unrecognized_provenance_token_is_never_classified_as_live(tmp_path):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    for hostile in ("demo", "LIVE", "live ", "hacked", "", "live\x00"):
+        path.write_text(
+            HEADER_LINE_V2 + "\n"
+            + "2026-01-01T00:00:00+00:00,Job,Agency,Summary,,materials_generated,"
+            + hostile
+            + "\n",
+            encoding="utf-8",
+        )
+        record = tracking.read_application_history(data_dir=tmp_path)[0]
+        assert record.execution_mode == tracking.EXECUTION_MODE_UNKNOWN
+
+
+def test_malformed_record_inside_provenance_file_is_reported(tmp_path):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    path.write_text(
+        HEADER_LINE_V2 + "\nonly,two,fields\n", encoding="utf-8"
+    )
+    with pytest.raises(tracking.TrackingError):
+        tracking.read_application_history(data_dir=tmp_path)
+
+
+def test_failed_migration_leaves_the_original_file_intact(tmp_path, monkeypatch):
+    path = tmp_path / tracking.HISTORY_FILENAME
+    original_row = (
+        "2026-01-01T00:00:00+00:00,Old Demo Job,Old Agency,Old summary,cover.txt,"
+        "materials_generated"
+    )
+    path.write_text(_legacy_history([original_row]), encoding="utf-8")
+    original = path.read_bytes()
+    real_replace = __import__("os").replace
+
+    def failing_replace(source, target):
+        raise OSError("simulated migration failure")
+
+    monkeypatch.setattr(tracking.os, "replace", failing_replace)
+    with pytest.raises(tracking.TrackingStorageError):
+        _log("New Job", "Agency", "New summary", data_dir=tmp_path)
+    monkeypatch.undo()
+    assert path.read_bytes() == original
+    records = tracking.read_application_history(data_dir=tmp_path)
+    assert [record.job_title for record in records] == ["Old Demo Job"]
+    assert records[0].execution_mode == tracking.EXECUTION_MODE_UNKNOWN
+    assert real_replace is not None
+
+
 def test_no_credentials_are_read_or_required(tmp_path, monkeypatch):
     for name in (
         "GEMINI_API_KEY",
@@ -387,7 +584,7 @@ def test_no_credentials_are_read_or_required(tmp_path, monkeypatch):
     assert not hasattr(tracking, "load_config")
     assert not hasattr(tracking, "Configuration")
     artifact = tracking.save_cover_letter_file("body", data_dir=tmp_path)
-    record = tracking.log_application("Title", "Agency", "Summary", data_dir=tmp_path)
+    record = _log("Title", "Agency", "Summary", data_dir=tmp_path)
     assert artifact.path.exists()
     assert record.status == tracking.PREPARATION_STATUS
 
@@ -445,7 +642,7 @@ def test_accepted_story_contracts_remain_unchanged():
 
 def test_generated_test_artifacts_stay_inside_the_temporary_directory(tmp_path):
     artifact = tracking.save_cover_letter_file("body", data_dir=tmp_path)
-    tracking.log_application("Title", "Agency", "Summary", data_dir=tmp_path)
+    _log("Title", "Agency", "Summary", data_dir=tmp_path)
     assert artifact.path.is_relative_to(tmp_path)
     assert (tmp_path / tracking.HISTORY_FILENAME).is_relative_to(tmp_path)
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(

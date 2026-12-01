@@ -27,4 +27,4 @@ USER appuser
 
 EXPOSE 8080
 
-CMD ["sh", "-c", "exec streamlit run job_hunt_assistant/streamlit_app.py --server.address=0.0.0.0 --server.port=${PORT:-8080} --server.headless=true"]
+CMD ["sh", "-c", "exec python -m streamlit run job_hunt_assistant/streamlit_app.py --server.address=0.0.0.0 --server.port=${PORT:-8080} --server.headless=true"]

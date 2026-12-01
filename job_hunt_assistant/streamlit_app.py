@@ -31,11 +31,19 @@ from job_hunt_assistant.utils.config import ConfigurationError
 from job_hunt_assistant.utils.gemini import GeminiBoundaryError
 from job_hunt_assistant.utils.usajobs_api import USAJobsJob
 
-APP_TITLE = "Grounded Job Search Assistant"
+APP_TITLE = "Federal Job Search & Application Assistant"
 APP_SUBTITLE = (
-    "Search government job openings, generate grounded application materials "
-    "for one or more selections, review every draft, and save preparation "
-    "records when you are ready."
+    "A Grounded Multi-Agent AI System for Federal Job Discovery and "
+    "Application Preparation — Powered by CrewAI, Gemini, and USAJOBS"
+)
+BRAND_DESCRIPTION = (
+    "Search federal job openings through USAJOBS, analyze your "
+    "qualifications, generate tailored application materials, and manage "
+    "your application preparation history."
+)
+NON_AFFILIATION_DISCLAIMER = (
+    "An independent application. Not affiliated with or endorsed by the "
+    "U.S. government."
 )
 TOP_RESULTS = 5
 REVIEW_REQUIRED = "DRAFT FOR HUMAN REVIEW"
@@ -58,6 +66,35 @@ PERSISTED_KEY = "persisted_artifacts"
 STORAGE_DIR_KEY = "session_storage_dir"
 SELECTED_KEY = "selected_jobs"
 SEARCH_ERROR_KEY = "search_error"
+KEYWORD_KEY = "keyword"
+LOCATION_KEY = "location"
+RESUME_KEY = "resume_text"
+BIO_KEY = "candidate_bio"
+# Accepted starting values of the four working inputs. They live in session
+# state (not in a widget ``value=`` default) so a mode change can restore them
+# through the Session State API, which is the only path that makes Streamlit
+# overwrite the value the browser is still holding for the same widget.
+WORKING_INPUT_DEFAULTS: dict[str, str] = {
+    KEYWORD_KEY: "analyst",
+    LOCATION_KEY: "remote",
+    RESUME_KEY: "",
+    BIO_KEY: "",
+}
+PREVIEW_MISSING = "Not listed"
+# Scoped suppression of the native Streamlit 1.65.0 InputInstructions hint
+# ("Press Enter to apply" on single-line inputs, "Press Ctrl+Enter to apply"
+# on text areas). Use the four keyed containers to leave other widgets'
+# hints and help available. Re-verify the installed frontend's data-testid
+# and st-key class names after a Streamlit upgrade.
+INPUT_INSTRUCTION_STYLE = (
+    "<style>"
+    f'.st-key-{RESUME_KEY} [data-testid="InputInstructions"],'
+    f'.st-key-{BIO_KEY} [data-testid="InputInstructions"],'
+    f'.st-key-{KEYWORD_KEY} [data-testid="InputInstructions"],'
+    f'.st-key-{LOCATION_KEY} [data-testid="InputInstructions"]'
+    "{display:none;}"
+    "</style>"
+)
 LIVE_FAILURES: tuple[type[BaseException], ...] = (
     ConfigurationError,
     GeminiBoundaryError,
@@ -208,7 +245,26 @@ def _demo_result(job: USAJobsJob) -> orchestrator.WorkflowResult:
 
 
 def _clear_mode_results() -> None:
-    """Drop search, selection, and preparation state from the previous mode."""
+    """Establish a fresh working context when the execution mode changes.
+
+    Drops every transient artifact of the previous mode (search results,
+    selections, generated drafts, failure and completion markers, stale
+    persist markers) and restores the working inputs to their accepted
+    starting point: keyword and location return to the accepted defaults and
+    candidate resume and bio text are cleared, so no candidate input silently
+    carries over into the other mode's workflows. The working inputs are
+    ASSIGNED their defaults rather than deleted: in Streamlit 1.65.0 only a
+    Session State API write marks the widget value as changed, which makes the
+    server send it with ``set_value`` so the browser replaces the text it is
+    still displaying. Deleting the key resets only the server copy; the
+    browser keeps the stale text and sends it back on the next rerun. The
+    callback runs only when the radio value actually changes, so ordinary
+    same-mode reruns preserve valid state. Nothing here initiates a provider
+    action, and persisted history and artifacts are never touched.
+
+    Returns:
+        None.
+    """
     st.session_state[SEARCH_RESULTS_KEY] = []
     st.session_state[SEARCH_MESSAGE_KEY] = ""
     st.session_state[SEARCH_ERROR_KEY] = ""
@@ -217,6 +273,8 @@ def _clear_mode_results() -> None:
     st.session_state[PERSISTED_KEY] = {}
     if SELECTED_KEY in st.session_state:
         del st.session_state[SELECTED_KEY]
+    for widget_key, default in WORKING_INPUT_DEFAULTS.items():
+        st.session_state[widget_key] = default
 
 
 def _reviewer_guidance() -> None:
@@ -300,13 +358,20 @@ def _search(mode: str, keyword: str, location: str) -> None:
         )
         st.session_state[SEARCH_RESULTS_KEY] = []
     else:
-        st.session_state[SEARCH_RESULTS_KEY] = list(found)
+        st.session_state[SEARCH_RESULTS_KEY] = list(found.jobs)
         st.session_state[SEARCH_ERROR_KEY] = ""
-        st.session_state[SEARCH_MESSAGE_KEY] = (
-            f"Retrieved {len(found)} announcement(s) from USAJobs."
-            if found
-            else "No matching announcements were returned. Try different text."
+        message = (
+            f"Retrieved {len(found.jobs)} announcement(s) from USAJobs. "
+            f"USAJOBS reports {found.total_matching} total matching announcements."
         )
+        if not found.jobs:
+            if found.total_matching:
+                message += " No announcements were returned in this page."
+            else:
+                message += (
+                    " No matching announcements were returned. Try different text."
+                )
+        st.session_state[SEARCH_MESSAGE_KEY] = message
 
 
 def _generate(
@@ -436,6 +501,10 @@ def _save(draft: GeneratedDraft) -> None:
             draft.agency,
             draft.result.resume_summary,
             cover_letter_artifact=artifact.filename,
+            execution_mode=(
+                tracking.EXECUTION_MODE_DETERMINISTIC if draft.demo
+                else tracking.EXECUTION_MODE_LIVE
+            ),
             data_dir=data_dir,
         )
     except SAVE_FAILURES as error:
@@ -536,26 +605,12 @@ def _show_generated(draft: GeneratedDraft, index: int) -> None:
             )
 
 
-def _show_history() -> None:
-    """Render the retained application-preparation history.
+def _history_table(records: list[tracking.ApplicationRecord]) -> None:
+    """Render one preparation-history table for the supplied records.
 
-    Reads only this session's own storage directory, so no reviewer ever sees
-    another session's saved records. A storage failure renders one sanitized
-    error through the accepted tracking contract instead of an unhandled
-    exception, and never exposes a filesystem path or an internal detail.
+    Args:
+        records: Records to display, in file order.
     """
-    st.subheader(HISTORY_HEADING)
-    try:
-        records = tracking.read_application_history(data_dir=_session_data_dir())
-    except SAVE_FAILURES as error:
-        st.error(f"The preparation history could not be read: {error}")
-        return
-    if not records:
-        st.info(
-            "No application-preparation records yet. Save a reviewed draft to "
-            "create one."
-        )
-        return
     st.table(
         {
             "Prepared at": [record.prepared_at for record in records],
@@ -565,12 +620,75 @@ def _show_history() -> None:
                 record.cover_letter_artifact or "not saved" for record in records
             ],
             "Status": [record.status for record in records],
+            "Execution mode": [record.execution_mode for record in records],
         }
     )
     st.caption(
         "Rows record that materials were generated for a selection. They are "
         "not applications, submissions, or proof of contact."
     )
+
+
+def _show_history(mode: str) -> None:
+    """Render the retained application-preparation history by provenance.
+
+    Reads only this session's own storage directory, so no reviewer ever sees
+    another session's saved records. Records generated in the current
+    execution mode are shown first; records without execution-mode
+    provenance (earlier records) are shown in both modes under an explicit
+    unclassified label and are never silently classified as live; records
+    generated in the other mode remain preserved and are reported as a count
+    without being displayed here. A storage failure renders one sanitized
+    error through the accepted tracking contract instead of an unhandled
+    exception, and never exposes a filesystem path or an internal detail.
+
+    Args:
+        mode: Currently selected execution mode display value.
+    """
+    st.subheader(HISTORY_HEADING)
+    try:
+        records = tracking.read_application_history(data_dir=_session_data_dir())
+    except SAVE_FAILURES as error:
+        st.error(f"The preparation history could not be read: {error}")
+        return
+    mode_token = (
+        tracking.EXECUTION_MODE_DETERMINISTIC if mode == DEMO_MODE
+        else tracking.EXECUTION_MODE_LIVE
+    )
+    other_token = (
+        tracking.EXECUTION_MODE_LIVE if mode == DEMO_MODE
+        else tracking.EXECUTION_MODE_DETERMINISTIC
+    )
+    own = [record for record in records if record.execution_mode == mode_token]
+    unclassified = [
+        record for record in records if record.execution_mode not in
+        (tracking.EXECUTION_MODE_DETERMINISTIC, tracking.EXECUTION_MODE_LIVE)
+    ]
+    other = [record for record in records if record.execution_mode == other_token]
+    if other:
+        st.caption(
+            f"{len(other)} saved record(s) belong to the other execution mode; "
+            "they remain preserved and are shown only in that mode."
+        )
+    if not own and not unclassified:
+        st.info(
+            "No application-preparation records for this execution mode yet. "
+            "Save a reviewed draft to create one."
+        )
+        return
+    if own:
+        st.caption(
+            f"Execution mode: {mode_token}. These records were generated in "
+            "the currently selected execution mode."
+        )
+        _history_table(own)
+    if unclassified:
+        st.caption(
+            f"Unclassified history: {len(unclassified)} earlier record(s) "
+            "without execution-mode provenance. Their original values are "
+            "preserved and they are never classified as live."
+        )
+        _history_table(unclassified)
 
 
 def _job_search_block(mode: str) -> None:
@@ -581,9 +699,9 @@ def _job_search_block(mode: str) -> None:
     """
     keyword, location = st.columns(2)
     with keyword:
-        phrase = st.text_input("Keyword", value="analyst", key="keyword")
+        phrase = st.text_input("Keyword", key=KEYWORD_KEY)
     with location:
-        place = st.text_input("Location", value="remote", key="location")
+        place = st.text_input("Location", key=LOCATION_KEY)
     if st.button(
         SEARCH_LABEL,
         key="search::run",
@@ -597,13 +715,38 @@ def _job_search_block(mode: str) -> None:
         st.error(failure)
     elif message:
         st.info(message)
+        _retrieved_preview(st.session_state[SEARCH_RESULTS_KEY])
+
+
+def _retrieved_preview(jobs: list[USAJobsJob]) -> None:
+    """Render a compact preview of the retrieved announcements.
+
+    The rows come from the same validated result list that feeds the job
+    selector, in the same order, so every row is exactly one selectable
+    vacancy. No request is made here and no metadata is invented: an empty
+    agency or location is shown as an explicit "Not listed" marker.
+
+    Args:
+        jobs: The validated announcements stored by the last search.
+    """
+    if not jobs:
+        return
+    st.table(
+        {
+            "Announcement": [job.job_id for job in jobs],
+            "Job title": [job.title for job in jobs],
+            "Agency": [job.agency or PREVIEW_MISSING for job in jobs],
+            "Location": [job.location or PREVIEW_MISSING for job in jobs],
+        }
+    )
 
 
 def main() -> None:
     """Render the reviewer-facing application."""
     st.set_page_config(page_title=APP_TITLE, page_icon=":mag_right:", layout="wide")
     st.title(APP_TITLE)
-    st.caption(APP_SUBTITLE)
+    st.subheader(APP_SUBTITLE)
+    st.caption(BRAND_DESCRIPTION)
     _reviewer_guidance()
 
     if GENERATED_KEY not in st.session_state:
@@ -616,6 +759,9 @@ def main() -> None:
         st.session_state[SEARCH_MESSAGE_KEY] = ""
     if SEARCH_ERROR_KEY not in st.session_state:
         st.session_state[SEARCH_ERROR_KEY] = ""
+    for widget_key, default in WORKING_INPUT_DEFAULTS.items():
+        if widget_key not in st.session_state:
+            st.session_state[widget_key] = default
 
     mode = st.sidebar.radio(
         "Execution mode",
@@ -635,6 +781,8 @@ def main() -> None:
             "submitted application or a sent message."
         )
 
+    # Emitted before every affected input (document order matters).
+    st.markdown(INPUT_INSTRUCTION_STYLE, unsafe_allow_html=True)
     st.subheader("1. Job search")
     _job_search_block(mode)
 
@@ -646,12 +794,12 @@ def main() -> None:
     )
     resume_text = st.text_area(
         "Resume text",
-        key="resume_text",
+        key=RESUME_KEY,
         placeholder="Paste the resume text for this preparation.",
     )
     bio_text = st.text_area(
         "Professional bio",
-        key="candidate_bio",
+        key=BIO_KEY,
         placeholder="Paste the short professional bio for this preparation.",
     )
 
@@ -703,7 +851,8 @@ def main() -> None:
     for index, draft in enumerate(drafts, start=1):
         _show_generated(draft, index)
 
-    _show_history()
+    _show_history(mode)
+    st.caption(NON_AFFILIATION_DISCLAIMER)
 
 
 if __name__ == "__main__":

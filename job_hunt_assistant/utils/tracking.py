@@ -12,6 +12,7 @@ UIs never place private runtime content in tracked repository locations.
 
 import csv
 import io
+import os
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,6 +29,11 @@ HISTORY_COLUMNS = (
     "cover_letter_artifact",
     "status",
 )
+EXECUTION_MODE_DETERMINISTIC = "deterministic"
+EXECUTION_MODE_LIVE = "live"
+EXECUTION_MODE_UNKNOWN = "unknown"
+_EXECUTION_MODE_TOKENS = (EXECUTION_MODE_DETERMINISTIC, EXECUTION_MODE_LIVE)
+HISTORY_COLUMNS_V2 = HISTORY_COLUMNS + ("execution_mode",)
 PREPARATION_STATUS = "materials_generated"
 _TOKEN_LENGTH = 16
 
@@ -97,6 +103,10 @@ class ApplicationRecord:
         resume_summary: Generated resume summary retained for later review.
         cover_letter_artifact: File name of the stored cover-letter artifact.
         status: Preparation status; never an application-submission status.
+        execution_mode: Workflow provenance of the generated materials:
+            ``deterministic`` or ``live`` for new records; ``unknown`` for
+            earlier records that predate provenance tracking. It is never
+            inferred from job-title text or display state.
     """
 
     prepared_at: str
@@ -105,6 +115,7 @@ class ApplicationRecord:
     resume_summary: str
     cover_letter_artifact: str = ""
     status: str = PREPARATION_STATUS
+    execution_mode: str = EXECUTION_MODE_UNKNOWN
 
 
 def _text(value: str, name: str) -> str:
@@ -198,7 +209,8 @@ def _csv_line(values: tuple[str, ...]) -> str:
     return buffer.getvalue()
 
 
-_HISTORY_HEADER = _csv_line(HISTORY_COLUMNS)
+_HISTORY_HEADER_V2 = _csv_line(HISTORY_COLUMNS_V2)
+_HISTORY_HEADER_LEGACY = _csv_line(HISTORY_COLUMNS)
 
 
 def _record_line(record: ApplicationRecord) -> str:
@@ -218,8 +230,93 @@ def _record_line(record: ApplicationRecord) -> str:
             record.resume_summary,
             record.cover_letter_artifact,
             record.status,
+            record.execution_mode,
         )
     )
+
+
+def _ensure_provenance_schema(path: Path) -> None:
+    """Prepare an existing history file for provenance-column records.
+
+    A file that does not exist, or exists but is completely empty, is left
+    untouched; the next append creates it with the provenance header. A file
+    carrying the legacy six-column header is migrated in place: the header is
+    replaced with the provenance header and every existing record gains the
+    ``unknown`` provenance token, so original field values are preserved
+    byte-for-byte and nothing is deleted, reclassified as live, or rewritten
+    by inference. The migration builds the complete replacement content
+    before writing it through a same-directory temporary file and an atomic
+    rename, so an interrupted migration leaves either the untouched original
+    or the complete migrated file.
+
+    Args:
+        path: History CSV location.
+
+    Raises:
+        TrackingError: The file uses an unexpected schema or contains a
+            malformed record.
+        TrackingStorageError: The file could not be inspected or replaced
+            safely.
+    """
+    try:
+        populated = path.exists() and path.stat().st_size > 0
+    except OSError:
+        raise TrackingStorageError(
+            "The application-preparation history could not be inspected; "
+            "check directory permissions."
+        ) from TrackingError("Sanitized history inspection failure.")
+    if not populated:
+        return
+    try:
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            rows = list(csv.reader(handle))
+    except UnicodeError:
+        raise TrackingStorageError(
+            "The application-preparation history is not valid UTF-8 text."
+        ) from TrackingError("Sanitized history decoding failure.")
+    except csv.Error:
+        raise TrackingStorageError(
+            "The application-preparation history could not be parsed."
+        ) from TrackingError("Sanitized history parsing failure.")
+    except OSError:
+        raise TrackingStorageError(
+            "The application-preparation history could not be read; "
+            "check directory permissions."
+        ) from TrackingError("Sanitized history read failure.")
+    if not rows:
+        return
+    header = rows[0]
+    if header == list(HISTORY_COLUMNS_V2):
+        return
+    if header != list(HISTORY_COLUMNS):
+        raise TrackingError(
+            "The application-preparation history does not use the expected schema."
+        )
+    migrated = [_HISTORY_HEADER_V2]
+    for row in rows[1:]:
+        if not row:
+            continue
+        if len(row) != len(HISTORY_COLUMNS):
+            raise TrackingError(
+                "The application-preparation history contains a malformed record."
+            )
+        migrated.append(_csv_line(tuple(row) + (EXECUTION_MODE_UNKNOWN,)))
+    temporary = path.with_name(path.name + ".migrate-" + uuid.uuid4().hex[:8])
+    try:
+        with temporary.open("wb") as handle:
+            handle.write("".join(migrated).encode("utf-8"))
+        os.replace(temporary, path)
+    except OSError:
+        raise TrackingStorageError(
+            "The application-preparation history could not be updated safely; "
+            "check directory permissions."
+        ) from TrackingError("Sanitized history migration failure.")
+    finally:
+        if temporary.exists():
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
 
 
 def _append_history_record(path: Path, line: str) -> None:
@@ -227,16 +324,20 @@ def _append_history_record(path: Path, line: str) -> None:
 
     The header is written only when the file is created or still empty. Each
     record is written with a single call so a partial record is not produced by
-    an ordinary write failure. This is not a multi-process transaction.
+    an ordinary write failure. This is not a multi-process transaction. An
+    existing legacy six-column file is migrated to the provenance schema first.
 
     Args:
         path: History CSV location.
         line: Rendered CSV record.
 
     Raises:
+        TrackingError: The file uses an unexpected schema or contains a
+            malformed record.
         TrackingStorageError: The history file could not be inspected or
             updated safely.
     """
+    _ensure_provenance_schema(path)
     try:
         exists = path.exists()
         empty = exists and path.stat().st_size == 0
@@ -245,7 +346,7 @@ def _append_history_record(path: Path, line: str) -> None:
             "The application-preparation history could not be inspected; "
             "check directory permissions."
         ) from TrackingError("Sanitized history inspection failure.")
-    payload = (_HISTORY_HEADER + line) if (not exists or empty) else line
+    payload = (_HISTORY_HEADER_V2 + line) if (not exists or empty) else line
     try:
         with path.open("xb") as handle:
             handle.write(payload.encode("utf-8"))
@@ -266,7 +367,7 @@ def _append_history_record(path: Path, line: str) -> None:
             "The application-preparation history could not be inspected; "
             "check directory permissions."
         ) from TrackingError("Sanitized history inspection failure.")
-    payload = (_HISTORY_HEADER + line) if empty else line
+    payload = (_HISTORY_HEADER_V2 + line) if empty else line
     try:
         with path.open("ab") as handle:
             handle.write(payload.encode("utf-8"))
@@ -360,12 +461,16 @@ def log_application(
     resume_summary: str,
     *,
     cover_letter_artifact: str = "",
+    execution_mode: str,
     data_dir: Path | str | None = None,
 ) -> ApplicationRecord:
     """Append one application-preparation record to the history CSV.
 
     The record documents generated materials awaiting human review. It never
-    states that an application was submitted, sent, or approved.
+    states that an application was submitted, sent, or approved. New records
+    always carry explicit execution-mode provenance supplied by the caller
+    from the actual workflow execution context; it is never inferred from
+    job titles or display state.
 
     Args:
         job_title: Job title the materials were prepared for.
@@ -373,6 +478,9 @@ def log_application(
         resume_summary: Generated resume summary retained for later review.
         cover_letter_artifact: Optional plain file name of a stored
             cover-letter artifact. It is stored as data, never as a path.
+        execution_mode: Provenance of the generated materials; exactly
+            ``deterministic`` or ``live``. Records without provenance can
+            only exist as legacy data and are classified ``unknown`` on read.
         data_dir: Optional directory for generated artifacts. Defaults to the
             course layout under job_hunt_assistant/data.
 
@@ -381,9 +489,14 @@ def log_application(
 
     Raises:
         TrackingInputError: A required value is not text, is blank, or holds
-            control characters. Values are never echoed.
+            control characters, or the provenance token is not one of the two
+            supported execution modes. Values are never echoed.
         TrackingStorageError: The history file could not be updated safely.
     """
+    if execution_mode not in _EXECUTION_MODE_TOKENS:
+        raise TrackingInputError(
+            "Provide execution-mode provenance: deterministic or live."
+        )
     title = _text(job_title, "job_title")
     organization = _text(agency, "agency")
     summary = _text(resume_summary, "resume_summary")
@@ -397,6 +510,7 @@ def log_application(
         resume_summary=summary,
         cover_letter_artifact=artifact,
         status=PREPARATION_STATUS,
+        execution_mode=execution_mode,
     )
 
     root = _data_root(data_dir)
@@ -441,6 +555,12 @@ def read_application_history(
 ) -> list[ApplicationRecord]:
     """Return the retained application-preparation records in file order.
 
+    Both supported schemas are accepted: the provenance schema carries the
+    ``execution_mode`` column, and the legacy six-column schema does not.
+    Legacy rows, rows inside a migrated file, and rows whose provenance token
+    is not one of the two supported execution modes are classified ``unknown``
+    and are never silently labeled as live.
+
     Args:
         data_dir: Optional directory for generated artifacts. Defaults to the
             course layout under job_hunt_assistant/data.
@@ -451,7 +571,8 @@ def read_application_history(
 
     Raises:
         TrackingStorageError: The history file could not be read safely.
-        TrackingError: The history file does not use the expected schema.
+        TrackingError: The history file does not use an expected schema or
+            contains a malformed record.
     """
     path = _data_root(data_dir) / HISTORY_FILENAME
     if not path.exists():
@@ -474,7 +595,12 @@ def read_application_history(
         ) from TrackingError("Sanitized history read failure.")
     if not rows:
         return []
-    if tuple(rows[0]) != HISTORY_COLUMNS:
+    header = rows[0]
+    if header == list(HISTORY_COLUMNS_V2):
+        width = len(HISTORY_COLUMNS_V2)
+    elif header == list(HISTORY_COLUMNS):
+        width = len(HISTORY_COLUMNS)
+    else:
         raise TrackingError(
             "The application-preparation history does not use the expected schema."
         )
@@ -482,9 +608,16 @@ def read_application_history(
     for row in rows[1:]:
         if not row:
             continue
-        if len(row) != len(HISTORY_COLUMNS):
+        if len(row) != width:
             raise TrackingError(
                 "The application-preparation history contains a malformed record."
             )
-        records.append(ApplicationRecord(*row))
+        provenance = row[width - 1] if width == len(HISTORY_COLUMNS_V2) else ""
+        if provenance not in _EXECUTION_MODE_TOKENS:
+            provenance = EXECUTION_MODE_UNKNOWN
+        records.append(
+            ApplicationRecord(
+                *row[: len(HISTORY_COLUMNS)], execution_mode=provenance
+            )
+        )
     return records

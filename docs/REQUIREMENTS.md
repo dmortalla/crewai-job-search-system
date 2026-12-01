@@ -12,17 +12,17 @@ silently replace source requirements.
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| C-001 | Retrieve authenticated USAJobs results by keyword and location | Implemented; offline verified; controlled live success supplied in Story 3 acceptance |
-| C-002 | Use Google Gemini as the project LLM | JD Analyst tested offline; human-supplied direct provider success; realistic live analysis pending |
+| C-001 | Retrieve authenticated USAJobs results by keyword and location | Implemented; offline verified; controlled live success supplied in Story 3 acceptance and one hosted search human-confirmed in STEP 225 (2 of 2 vacancies) |
+| C-002 | Use Google Gemini as the project LLM | JD Analyst tested offline; human-supplied direct provider success; free-tier direct probe HTTP 503 and Tier 1 direct probe HTTP 200 (STEPS 223.5/223.7, human-run); realistic live analysis human-accepted in the hosted session of STEP 225 (gemini-3.8-flash, one vacancy) |
 | C-003 | Use LangChain ChatGoogleGenerativeAI | Direct integration via CrewAI adapter verified offline |
 | C-004 | Implement the JD Analyst agent and task | Implemented; real Agent/Task construction and fake-model execution verified |
-| C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live report and persistence pending |
-| C-006 | Implement Resume/Cover Letter agent and required output markers | Implemented; real Agent/Task and fake-model execution verified offline; live acceptance pending |
-| C-007 | Implement Messaging agent with outreach under 150 words | Implemented; deterministic word-limit guardrail and fake-model Task execution verified; live acceptance pending |
-| C-008 | Execute all three specialized agents through CrewAI | Sequential Crew implemented; offline execution and explicit dependencies tested in Story 6; live acceptance open |
-| C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts all four inputs and Story 8 feeds them from the interface; live semantic acceptance pending |
+| C-005 | Produce structured job-analysis and report output | Markdown contract/structural guardrail tested offline; live analysis downloaded and reviewed in STEP 225 (human-confirmed). The operator separately saved a preparation record |
+| C-006 | Implement Resume/Cover Letter agent and required output markers | Implemented; real Agent/Task and fake-model execution verified offline; live hosted generation human-accepted in STEP 225 (one vacancy) |
+| C-007 | Implement Messaging agent with outreach under 150 words | Implemented; deterministic word-limit guardrail and fake-model Task execution verified; live outreach draft generated within the guardrail and human-reviewed in STEP 225 |
+| C-008 | Execute all three specialized agents through CrewAI | Sequential Crew implemented; offline execution and explicit dependencies tested in Story 6; full live three-agent hosted generation human-accepted in STEP 225 (one vacancy; success-path latency and automatic retries not measured) |
+| C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts all four inputs and Story 8 feeds them from the interface; live semantic acceptance human-confirmed in STEP 225 for one vacancy; generated claims still require human review |
 | C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Implemented in Story 8; the inputs exist and are tested through Streamlit's own harness |
-| C-011 | Fetch top five jobs and support one or more selections | Implemented in Story 8 with the accepted retrieval seam, five synthetic demo records, and explicit single or multiple selection; live UI integration acceptance still open |
+| C-011 | Fetch top five jobs and support one or more selections | Implemented in Story 8 with the accepted retrieval seam, five synthetic demo records, and explicit single or multiple selection; live UI integration human-accepted in STEP 225 (2 of 2 vacancies retrieved and previewed) |
 | C-012 | Persist resume-summary history and cover-letter artifacts | Story 7 persistence consumed from Story 8 with explicit save controls; records describe preparation only |
 
 ## Engineering Requirements
@@ -36,16 +36,24 @@ silently replace source requirements.
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | USAJobs and all three agent data/task boundaries tested deterministically; live LLM robustness unverified |
 | E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
-| E-008 | Provide downloadable generated materials | Deterministically implemented in Story 8: downloadable cover letter, resume summary, job analysis, and outreach draft with safe file names |
+| E-008 | Provide downloadable generated materials | Implemented in Story 8 with safe file names for cover letter, resume summary, job analysis and outreach draft. All four live downloads received and reviewed in STEP 225 (human-confirmed) |
 | E-009 | Retain multiple application-preparation records | Story 7 append-only history plus Story 8 histories presented as Application Preparation History |
 | E-010 | Support user-provided candidate profile and resume | Story 8 accepts reviewer-supplied resume text and professional bio and passes them through grounding |
 | E-011 | Provide reviewer-visible UI guidance and working results | Implemented in Story 8: mode banner, workflow guidance, and working deterministic and live results |
 | E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 8 extends established offline quality gates with Streamlit harness tests |
 | E-013 | Keep ordinary tests independent of live external services | Story 8 uses Streamlit's AppTest harness, mocked accepted seams, and existing external-network guards |
 | E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts plus Story 7 records and Story 8 wording describe preparation only; no apply, submit, or send control exists in the interface |
-| E-015 | Deploy the verified V1 web application | Planned |
-| E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; live inference pending |
+| E-015 | Deploy the verified V1 web application | Implemented (STEP 224): private IAP-protected Cloud Run revision crewai-job-search-00008-44h (us-south1) serving 100% from image index sha256:c01bbbf5a7ddbb0490f549e6e75dd9a0fa32c00d115ce32d33350cc379b3ec12, content-bound to the accepted working-tree candidate a299e6c5... (not commit-bound; no SLSA attestation); independently reviewed (STEP 224.1); hosted functional acceptance 11/11 human-confirmed (STEP 225), corroborated by read-only diagnostics (STEP 226); not a production release |
+| E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; ADC/Vertex live inference not exercised (the hosted deployment uses the API-key path) |
 | E-017 | Provide an optional local-only Windows Credential Manager launch boundary for the developer | Implemented with a fake-seamed deterministic suite; optional, local-only, and never a core dependency; live startup and one operator-observed authenticated USAJobs search verified through the accepted launcher and interface, not independently authenticated; Gemini generation, persistence, and outreach outside the verified scope |
+| E-018 | Establish a fresh working context on every actual execution-mode transition, without resetting during ordinary same-mode reruns | Implemented (STEP 216): mode changes clear transient workflow state, restore accepted search defaults, and clear candidate inputs; mode changes initiate no provider action; offline regression tests cover both transitions and same-mode rerun preservation; independently verified offline in STEP 216.1, including the live-to-deterministic direction with populated live results |
+| E-019 | Persist backward-compatible execution-mode provenance for preparation history, with unknown provenance never classified as live | Implemented (STEP 216): new records carry explicit deterministic or live provenance from the actual workflow context; legacy six-column records and unrecognized tokens are classified unknown and remain discoverable under an explicit unclassified-history label; migration is failure-safe and preserves original values; independently verified offline in STEP 216.1 |
+| E-020 | Classify Gemini invocation failures with sanitized, value-free diagnostics at the provider boundary | Implemented (STEP 216), corrected and independently verified offline in STEP 216.1: fixed allowlisted categories derived only from validated numeric status codes and known exception identities, including the installed SDK's translated client-error families so HTTP 400/401/403/404/429 keep their coarse category on the live path; one sanitized terminal log record with actual attempt accounting; no provider messages, credentials, or sensitive content in public errors or logs; retry policy unchanged; historical root cause remains unresolved |
+| E-021 | Surface the provider-reported total matching announcement count without additional USAJOBS requests | Implemented (STEP 216): the already-validated SearchResultCountAll is exposed through the existing retrieval contract and the retrieval banner distinguishes page count from provider total; fail-closed metadata validation unchanged; no pagination added; independently verified offline in STEP 216.1; STEP 223.9 corrected count display for an empty retrieved page with a positive provider total |
+| E-022 | The execution-mode reset of E-018 must reach the browser, not only server state: after either transition the Keyword, Location, Resume text, and Professional bio fields visibly show analyst, remote, empty, and empty, the server values match, and no later rerun or search can restore the previous mode's text | Implemented (STEP 223B); independently accepted (STEPS 223.9/223.10); hosted Demo/Live reset human-confirmed (STEP 225): hosted Step 222 showed the previous values still displayed after a switch because deleting a widget's session-state key never marks the value as changed, so Streamlit 1.65.0 does not send `set_value` and the browser keeps and re-sends its stale text; the reset now assigns the defaults through the Session State API, and the defaults are initialized in session state instead of widget `value=` arguments; verified in a real browser in both directions with mocked live seams |
+| E-023 | Suppress the native "Press Enter to apply" hint on the Keyword and Location inputs, keeping the accepted Ctrl+Enter suppression on the two candidate text areas | Implemented (STEP 223B; scope corrected to four keyed widgets in STEP 223.9; reciprocally accepted STEP 223.10; deployed STEP 224): one style rule scoped to the four keyed containers for Keyword, Location, Resume text, and Professional bio; no keyboard interception; Enter commit, Tab order, multiline entry, and other help unchanged; browser-verified with a negative control |
+| E-024 | Show a compact preview of retrieved announcements directly below the retrieval notice | Implemented (STEP 223B; empty-page total wording corrected in STEP 223.9; reciprocally accepted STEP 223.10; hosted retrieval 2 of 2 human-confirmed STEP 225): announcement identifier, job title, agency, and location taken only from the stored, already-validated result list that also feeds the job selector, in the same order; an empty agency or location shows "Not listed"; no additional USAJOBS request; works in both modes; cleared by a mode change; no preview for an empty result, and an empty page with a positive provider total reports both counts truthfully |
+| E-025 | Verify provider readiness before any live deployment or demonstration | Documented requirement (STEP 227), derived from the S9-FIX-03 provider resolution: verify the selected provider project, billing, model availability, credential path, quotas and applicable spending controls. With separate authorization, require HTTP 200 and nonempty text from one synthetic minimal request with one attempt. Review the 60-second application timeout and three-attempt application maximum per invocation. See the [provider readiness preflight](../README.md#provider-readiness-preflight) |
 
 ## Evidence Policy
 
@@ -303,8 +311,47 @@ result remain operator-observed evidence. Gemini generation, persistence, and
 outreach were outside the verified scope, and the live session's post-shutdown
 launcher exit code was not observed.
 
+## V1 Release Acceptance Evidence (STEPS 223.10-227)
+
+This section supersedes, for release purposes, the earlier statements in
+this document that the Stories 3-6 live semantic gates remain OPEN. Those
+statements are kept as the historical record of their time.
+
+- Engineering acceptance: candidate manifest
+  a299e6c510697823c4dab9df1f9b8326fbb8db782ae31b297863d965a84c5ee1 was
+  accepted through GCN/GROPE (STEP 223.9 independent review with two
+  corrections; STEP 223.10 reciprocal ACCEPTED). Ruff passed; 506 tests
+  passed (0 failed, 0 skipped, 1014 inherited warnings); compileall passed.
+- Provider resolution: a human-run one-request probe returned HTTP 503 on
+  the Gemini free tier (STEP 223.5) and HTTP 200 with non-empty text after
+  Tier 1 Prepay billing was enabled (STEPS 223.6/223.7). The free-tier
+  serving context is strongly supported as the historical cause, not
+  proven. The resolution of the historical HTTP 504s is unverified.
+- Deployment: STEP 224 (one build, one private publication, one
+  digest-pinned deployment), independently accepted in STEP 224.1.
+- Hosted functional acceptance: on 2026-11-30 the human reviewer recorded
+  11/11 checks passed (STEP 225):
+  - live USAJOBS retrieval of 2 of 2 vacancies
+  - announcement 894538900, Program Analyst, Veterans Health
+    Administration
+  - full live three-agent CrewAI generation
+  - all four downloaded files received and reviewed
+  - a live preparation record saved at 22:23:45Z
+  - Demo/Live input reset and history isolation passed
+  - no manual retries and no external submission
+  STEP 226 read-only diagnostics corroborate a healthy revision with zero
+  HTTP 4xx/5xx and zero sanitized Gemini failure markers in the window.
+  Success-path latency and automatic retries were not measured.
+
+These results demonstrate V1 functionality. They do not establish
+production readiness.
+
 ## Deferred Product Scope
 
-V1 excludes authentication, multi-user cloud persistence, automated
+V1 excludes application-level authentication, multi-user cloud persistence, automated
 application submission, automated message sending, mobile clients,
-billing, and commercial SaaS infrastructure.
+customer billing and commercial SaaS infrastructure.
+
+The [Career Intelligence AI roadmap](../README.md#roadmap--career-intelligence-ai-proposed-not-implemented)
+describes a proposed successor. It is future work only, is not implemented, and creates no V1
+requirement.

@@ -72,6 +72,22 @@ class USAJobsJob:
     requirements: str = ""
 
 
+@dataclass(frozen=True)
+class USAJobsSearchResult:
+    """Represent one validated search page with the provider-reported total.
+
+    Attributes:
+        jobs: Validated announcements in API order; empty for a valid empty
+            page. All fields remain untrusted external data.
+        total_matching: Provider-reported total number of matching
+            announcements (SearchResultCountAll), validated as an integer
+            that is never smaller than the returned page count.
+    """
+
+    jobs: tuple[USAJobsJob, ...]
+    total_matching: int
+
+
 def _normalize(value: str, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise USAJobsInputError(f"Provide a non-blank string for {name}.")
@@ -101,7 +117,7 @@ def _duties(details: dict) -> str:
     )
 
 
-def _parse(payload: object, limit: int) -> list[USAJobsJob]:
+def _parse(payload: object, limit: int) -> USAJobsSearchResult:
     if not isinstance(payload, dict) or not isinstance(
         payload.get("SearchResult"), dict
     ):
@@ -148,7 +164,7 @@ def _parse(payload: object, limit: int) -> list[USAJobsJob]:
                 requirements=_text(details, "Requirements"),
             )
         )
-    return jobs
+    return USAJobsSearchResult(jobs=tuple(jobs), total_matching=total)
 
 
 def _get(session: requests.Session, headers: dict, params: dict) -> requests.Response:
@@ -179,7 +195,7 @@ def fetch_usajobs(
     results_per_page: int = 5,
     *,
     configuration: Configuration | None = None,
-) -> list[USAJobsJob]:
+) -> USAJobsSearchResult:
     """Fetch one page of validated USAJobs announcements without following URLs.
 
     Args:
@@ -191,8 +207,12 @@ def fetch_usajobs(
             scoped live callers. Defaults to the accepted environment loader.
 
     Returns:
-        Job records in API order, or an empty list for a valid empty page.
-        All fields remain untrusted external data. Unknown fields are discarded.
+        One validated search page: the announcement records in API order
+        (empty for a valid empty page) and the provider-reported total number
+        of matching announcements. All job fields remain untrusted external
+        data; unknown fields are discarded. A missing or malformed
+        SearchResultCountAll fails closed exactly like the other envelope
+        counts.
 
     Raises:
         USAJobsInputError: Caller inputs are malformed.
