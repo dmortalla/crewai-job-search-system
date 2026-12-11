@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "Human-in-the-loop agentic job-search assistant"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "crewai>=1.15.27,<2",
+    "crewai>=1.15.47,<2",
     "langchain-google-genai>=4.4.1,<5",
     "requests>=2.34.2,<3",
-    "streamlit>=1.65.0,<2",
+    "streamlit>=1.67.0,<2",
 ]
 
 [dependency-groups]

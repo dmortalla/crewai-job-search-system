@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:0.12.5 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12 AS uv
 
 FROM python:3.12-slim
 
@@ -14,6 +14,12 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 
 COPY pyproject.toml uv.lock ./
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+       passwd login.defs openssl libssl3t64 openssl-provider-legacy libzstd1 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN uv sync --locked --no-dev --no-install-project
 

@@ -2,17 +2,17 @@
 
 ## 1. Status and authority
 
-Status (2026-11-30, STEP 227): DEPLOYED AND HOSTED-ACCEPTED (V1
+Status (2026-12-10, STEPS 248-249): DEPLOYED AND HOSTED-ACCEPTED (V1
 DEMONSTRATION). Private Cloud Run plus direct IAP, revision
-crewai-job-search-00008-44h. Hosted functional acceptance 11/11
-(STEP 225). Production readiness NOT ESTABLISHED. See section 13 for the
-as-deployed record.
+crewai-job-search-00014-tqp at 100% traffic. Production readiness NOT
+ESTABLISHED. See section 17 for the current as-deployed record; sections
+13-16 are dated checkpoints.
 
 Historical status (before STEP 212): CLOUD RUN + DIRECT IAP ARCHITECTURE
 APPROVED; LOCAL DOCKER VERIFIED; CLOUD DEPLOYMENT NOT AUTHORIZED.
 Sections 2-9 and 11-12 preserve the historical plan. Use section 10
-for the current blocker status and section 13 for the deployed state and
-reviewer procedure. The historical commit-matching criterion predates
+for the blocker history, section 13 for the reviewer procedure and section
+17 for the deployed state. The historical commit-matching criterion predates
 the accepted working-tree content binding documented in section 13.
 
 This document describes a private, single-operator deployment of the
@@ -262,6 +262,8 @@ documentation update.
 
 ## 13. As-deployed record (STEPS 224-226)
 
+Dated checkpoint; section 17 records the current deployment.
+
 Target:
 - the dedicated hosting project (identifier withheld from the repository)
 - region us-south1
@@ -345,8 +347,165 @@ including:
 - Demo/Live reset and history isolation
 - no manual retries or external submissions reported
 
+Hosted procedure for the final refinement (written before its deployment;
+since completed, see section 17): it is verified with the updated
+procedure: the four preparation-material downloads and
+the combined "Download All Preparation Materials" ZIP replace the saved-
+record and history-isolation checks (the manual save control and the
+history interface no longer exist); the automatic course-required
+persistence writes report.md, resume_agent_output.txt, the cover-letter
+artifact, and one applications_log.csv record into the session's
+ephemeral storage after each successful generation (never the raw resume
+or bio); and the approved personal branding header/footer render with
+the three functional footer links (GitHub, LinkedIn, Portfolio) at
+desktop and mobile widths without distortion. All prior boundaries
+(synthetic data only, provider preflight, spending controls, sanitized
+diagnostics) continue to apply.
+
 STEP 226 read-only diagnostics found zero HTTP 4xx/5xx responses, zero
 WARNING-or-higher entries and zero Gemini failure markers for the
 revision in that window. Request and WebSocket timings did not establish
 generation latency or the number of automatic provider retries. The
 historical HTTP 504s remain unverified per attempt.
+
+## 14. Dependency-remediation redeployment (STEP 231)
+
+Accepted candidate: manifest
+a2d62951f6199e79402ba764091133a853748154e1752fca6daf317bf19f9e4f over
+Dockerfile, pyproject.toml, uv.lock and tests/test_jd_analyst.py
+(independently reviewed and accepted in STEP 230.1). The remediation
+resolves 77 unique locked-dependency advisories (STEP 229 baseline,
+9 CRITICAL / 33 HIGH / 31 MODERATE / 4 LOW) to 0, verified against the
+2026-12-03 public OSV PyPI snapshot with local PEP 440 matching over the
+production closure; chromadb is absent from the lockfile. Ruff,
+compileall and 506 Windows-native tests pass with 1014 inherited
+warnings; a real-browser regression (mocked providers) confirmed the
+suppressed input hints, keyboard/multiline input, the mode reset and
+vacancy presentation.
+
+Image and provenance:
+- The locally built, independently verified image was reused (no
+  rebuild): OCI index
+  sha256:dddfad4414574f65a506ac05afb9a998b1e3e5ddf6985fe4c7fe5e1d661cbd27,
+  whose in-image application source hash equals the accepted candidate.
+- Published privately to Artifact Registry as tag
+  crewai-job-search-step231-a2d62951f619; the registry digest equals the
+  verified image digest. Not commit-bound; no SLSA attestation.
+
+Deployment:
+- Revision crewai-job-search-00009-8s7 serves 100% of traffic from
+  us-south1-docker.pkg.dev/.../crewai-job-search@sha256:dddfad44...
+  (immutable digest).
+- Runtime configuration, the runtime service account, the pinned Secret
+  Manager references (version 1), ports, resource limits, startup probe,
+  concurrency, timeout, CPU throttling, startup boost and maxScale
+  settings are unchanged from the STEP 224 revision.
+- IAP remains enabled and unauthenticated requests still redirect to
+  Google sign-in (HTTP 302, verified after deployment).
+- Revisions 00001-9l5 through 00008-44h are retained; rollback is
+  routing traffic back to a retained Ready revision under separate
+  authorization.
+
+Container security state (indicative, no scanner installed):
+- 97 unique recorded Debian 13 advisories across the deployed image's
+  source packages (2026-12-04 public OSV data, source-mapped).
+  46 record no fixed version; 33 record a fix Debian has not yet
+  published for Debian 13; 18 record fixes Debian has already published
+  in its security repository (openssl 3.5.10-1~deb13u1, libzstd
+  1.5.7+dfsg-1+deb13u1, shadow 1:4.17.4-2+deb13u1). The pulled base
+  image has not been refreshed, so the deployed image still carries the
+  affected versions. These are pre-existing base-image states, not
+  introduced by this project.
+- The Python dependency closure of the deployed image carries 0
+  advisories against the audited snapshot.
+- A scanner-grade OS audit and a base-image refresh + redeploy remain
+  open items for the public-release decision.
+
+## 15. OS base-layer remediation candidate (STEP 232, deployed at STEP 233)
+
+A targeted Dockerfile correction was added: one signed-repository
+update pass (`apt-get update` plus `apt-get install --only-upgrade`)
+upgrades exactly the six affected binary packages - passwd, login.defs,
+openssl, libssl3t64, openssl-provider-legacy, libzstd1 - in place to
+openssl 3.5.10-1~deb13u1, libzstd1 1.5.7+dfsg-1+deb13u1 and shadow
+1:4.17.4-2+deb13u1 from Debian's trixie-security repository. Signature
+verification and normal package-manager controls are preserved; no
+distribution upgrade, no added or removed packages (87 -> 87, six
+upgrades), and apt lists are cleaned in the same layer.
+
+Local verification: the corrected image (local OCI index
+sha256:c34ed564b0abab969f1d62e31291df09e12a64ad508332264d6544a91d997e79
+, 994 MB, one build) preserves the Python dependency closure and
+application source byte-for-byte, starts offline (`--network none`),
+serves HTTP 200 and a healthy `/_stcore/health`, and runs non-root as
+uid 10001. Ruff, compileall and the container-entrypoint tests pass.
+The source-mapped OSV re-audit of its inventory reports 97 -> 79
+unique Debian:13 advisories: all 18 targeted advisories are no longer
+applicable; the remaining 79 are 46 without any recorded fixed version
+and 33 whose fixes Debian has not yet published for Debian 13.
+
+Status at this checkpoint: the corrected candidate was built and locally
+verified only. It was later accepted, deployed (STEP 233) and
+independently verified (STEP 233.1).
+
+Not established at this checkpoint: live Gemini/USAJOBS compatibility with
+the upgraded CrewAI runtime (established later; see section 17),
+production readiness, and public-release readiness. The 2026-11-30 11/11 acceptance (STEP 225)
+belongs to the retained previous revision.
+
+## 16. Final application refinement candidate (STEP 236, deployed at STEP 237)
+
+The STEP 236 candidate restores the course-required post-crew outputs
+(report.md, resume_agent_output.txt, the cover-letter artifact, and one
+applications_log.csv record with provenance) into the existing
+per-session ephemeral storage, removes the manual save control and the
+history interface, groups the four downloads under a labeled section
+with an in-memory "Download All Preparation Materials" ZIP, and adds the
+owner-supplied original WebP branding assets
+(job_hunt_assistant/assets/branding/{header,footer}.webp, present
+unmodified as untracked working-tree files - no commit or push has been
+made; the header banner region is cropped in memory at presentation
+time per the STEP 235.1 measurement; the footer banner carries the three
+verified link overlays). No Dockerfile, dependency, or configuration
+change is required. Verification at the builder checkpoint: Ruff clean,
+512 Windows-native tests passed (accepted 506 baseline preserved with
+updated manual-to-automatic persistence expectations and new coverage),
+compileall clean, and a real-browser headless-Edge check of a local
+deterministic server confirmed the branding presentation, the three
+functional footer links, the absence of save/history surfaces, and
+responsive behavior at desktop and mobile widths. At this checkpoint the
+candidate awaited independent technical acceptance; publication, redeployment, hosted
+human acceptance (with the updated procedure above) and private GitHub
+synchronization were deferred chunk gates. All but private GitHub
+synchronization have since completed (section 17).
+
+## 17. Final as-deployed record (STEPS 248-249)
+
+Image and provenance:
+- Private Artifact Registry repository jobsearch-containers, tag
+  step248-0c65d79a775c.
+- OCI index
+  sha256:ec90ebbf0c641a22b93dac807f8a3c81ded9b09bf61643b9a7ae23652026ffb2
+  and linux/amd64 manifest
+  sha256:a466ae7445e5b53ddd8a39588eff5a4a76e8ba3c233af60362240225480e7a40.
+- Content-bound to candidate 0c65d79a775c106981dc22c4d58e1aa7824cfe57abc41eceeb1b6172e94ccd83.
+  Not commit-bound; no SLSA attestation; base images pulled by tag.
+
+Deployment:
+- Revision crewai-job-search-00014-tqp, Ready, 100% traffic, deployed by
+  immutable digest (image-only change).
+- IAP, IAM, ingress, runtime service account, version-1 secret references,
+  resource limits, probe and scaling are preserved. Unauthenticated requests
+  redirect to Google sign-in (HTTP 302).
+- crewai-job-search-00013-5d4 is Ready and retained for rollback, with
+  earlier revisions.
+
+Verification and acceptance:
+- Independent operational acceptance: STEP 248.1.
+- Human hosted visual acceptance: STEP 249, 6 of 6 checks passed.
+- Debian package versions and Python distributions match the previous
+  accepted image; no fresh vulnerability audit was run.
+
+Limitations: persistence is temporary; the runtime service account keeps an
+inherited project-level Editor role; budgets are alerts, not caps;
+production readiness is not established.

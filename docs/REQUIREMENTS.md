@@ -23,7 +23,7 @@ silently replace source requirements.
 | C-009 | Accept dynamic job_data, resume_text, and user_bio | Orchestrator accepts all four inputs and Story 8 feeds them from the interface; live semantic acceptance human-confirmed in STEP 225 for one vacancy; generated claims still require human review |
 | C-010 | Provide Streamlit keyword, location, resume, and bio inputs | Implemented in Story 8; the inputs exist and are tested through Streamlit's own harness |
 | C-011 | Fetch top five jobs and support one or more selections | Implemented in Story 8 with the accepted retrieval seam, five synthetic demo records, and explicit single or multiple selection; live UI integration human-accepted in STEP 225 (2 of 2 vacancies retrieved and previewed) |
-| C-012 | Persist resume-summary history and cover-letter artifacts | Story 7 persistence consumed from Story 8 with explicit save controls; records describe preparation only |
+| C-012 | Persist resume-summary history and cover-letter artifacts | Confirmed course-required against the authoritative course document (STEPS 235/235.2; Tasks 0, 4-7, 12). STEP 236 restored the full Task 12 shape: the orchestrator writes report.md, resume_agent_output.txt, the timestamped cover-letter artifact, and one applications_log.csv record automatically after each successful Crew execution, into one isolated per-session temporary directory; records describe preparation only |
 
 ## Engineering Requirements
 
@@ -36,14 +36,14 @@ silently replace source requirements.
 | E-005 | Keep private candidate and runtime artifacts outside Git | Foundation |
 | E-006 | Separate untrusted data from trusted instructions | USAJobs and all three agent data/task boundaries tested deterministically; live LLM robustness unverified |
 | E-007 | Handle configuration, HTTP, network, timeout, and response failures | Configuration/USAJobs and Gemini boundaries tested offline, including bounded transient retries |
-| E-008 | Provide downloadable generated materials | Implemented in Story 8 with safe file names for cover letter, resume summary, job analysis and outreach draft. All four live downloads received and reviewed in STEP 225 (human-confirmed) |
-| E-009 | Retain multiple application-preparation records | Story 7 append-only history plus Story 8 histories presented as Application Preparation History |
+| E-008 | Provide downloadable generated materials | Implemented in Story 8 with safe file names for cover letter, resume summary, job analysis and outreach draft; STEP 236 grouped the four downloads under a labeled section and added an in-memory "Download All Preparation Materials" ZIP. All four live downloads received and reviewed in STEP 225 (human-confirmed) |
+| E-009 | Retain multiple application-preparation records | Retained (course-required logging): the append-only history CSV keeps every record with execution-mode provenance. The user-facing history interface was an approved production adaptation and was removed in STEP 236 (the course has no history UI; records remain readable only through the storage layer) |
 | E-010 | Support user-provided candidate profile and resume | Story 8 accepts reviewer-supplied resume text and professional bio and passes them through grounding |
 | E-011 | Provide reviewer-visible UI guidance and working results | Implemented in Story 8: mode banner, workflow guidance, and working deterministic and live results |
 | E-012 | Use type hints, Google-style docstrings, Ruff, pytest, and compile checks | Story 8 extends established offline quality gates with Streamlit harness tests |
 | E-013 | Keep ordinary tests independent of live external services | Story 8 uses Streamlit's AppTest harness, mocked accepted seams, and existing external-network guards |
 | E-014 | Never describe generated materials as submitted applications | Drafting/messaging contracts plus Story 7 records and Story 8 wording describe preparation only; no apply, submit, or send control exists in the interface |
-| E-015 | Deploy the verified V1 web application | Implemented (STEP 224): private IAP-protected Cloud Run revision crewai-job-search-00008-44h (us-south1) serving 100% from image index sha256:c01bbbf5a7ddbb0490f549e6e75dd9a0fa32c00d115ce32d33350cc379b3ec12, content-bound to the accepted working-tree candidate a299e6c5... (not commit-bound; no SLSA attestation); independently reviewed (STEP 224.1); hosted functional acceptance 11/11 human-confirmed (STEP 225), corroborated by read-only diagnostics (STEP 226); not a production release |
+| E-015 | Deploy the verified V1 web application | Complete and accepted: private IAP-protected Cloud Run (us-south1), revision crewai-job-search-00014-tqp at 100% traffic (STEP 248), independently verified (STEP 248.1) and human-accepted in the hosted environment (STEP 249); see [Final release state](#final-release-state-steps-233-249). History: implemented (STEP 224, redeployed STEP 231), when the service served 100% from the remediated image sha256:dddfad4414574f65a506ac05afb9a998b1e3e5ddf6985fe4c7fe5e1d661cbd27 (published as tag step231-a2d62951f619, deployed by immutable digest) on revision crewai-job-search-00009-8s7, content-bound to the accepted dependency-remediated candidate a2d62951f6199e79... (not commit-bound; no SLSA attestation); the earlier STEP 224 deployment of image sha256:c01bbbf5... on revision crewai-job-search-00008-44h carried the 11/11 hosted functional acceptance (STEP 225, corroborated STEP 226) and was retained for rollback |
 | E-016 | Support explicitly selected ADC/Vertex authentication alongside the course Gemini API-key path | Implemented; deterministic/offline tests; ADC/Vertex live inference not exercised (the hosted deployment uses the API-key path) |
 | E-017 | Provide an optional local-only Windows Credential Manager launch boundary for the developer | Implemented with a fake-seamed deterministic suite; optional, local-only, and never a core dependency; live startup and one operator-observed authenticated USAJobs search verified through the accepted launcher and interface, not independently authenticated; Gemini generation, persistence, and outreach outside the verified scope |
 | E-018 | Establish a fresh working context on every actual execution-mode transition, without resetting during ordinary same-mode reruns | Implemented (STEP 216): mode changes clear transient workflow state, restore accepted search defaults, and clear candidate inputs; mode changes initiate no provider action; offline regression tests cover both transitions and same-mode rerun preservation; independently verified offline in STEP 216.1, including the live-to-deterministic direction with populated live results |
@@ -236,23 +236,28 @@ integration layer only; retrieval, orchestration, validation, grounding, and
 persistence stay in the accepted business modules, which the interface reaches
 through their owning modules. Importing the module requires no credential and
 performs no external action. Two execution modes exist: a deterministic
-no-credential reviewer path whose retrieval, generation, review, save, and
+no-credential reviewer path whose retrieval, generation, review, and
 download surfaces need no provider call and carry an explicit synthetic
 provenance label, and an explicit live mode that reaches the accepted
-USAJobs, CrewAI, and tracking seams only on a reviewer action. Keyword,
+USAJobs and CrewAI seams only on a reviewer action. Keyword,
 location, resume, and bio inputs are tested; generation is explicit and
-failure-isolated per selection; a successful generated result never persists
-implicitly, and only Save Preparation Materials writes through the accepted
-Story 7 layer. Every generated block is labeled a draft for human review, and
-there is no apply, submit, or send control. Downloads cover the cover letter,
-resume summary, job analysis, and outreach draft, with file names reduced to
-fixed fragments and safe identifiers. History is rendered from
-`read_application_history(...)` and labeled Application Preparation History.
+failure-isolated per selection; a successful generated result is recorded
+automatically (course Task 12 shape, restored in STEP 236) through the
+accepted Story 7 layer, without a manual save control, and failed or
+incomplete runs are never recorded. Every generated block is labeled a draft
+for human review, and there is no apply, submit, or send control. Downloads
+cover the cover letter, resume summary, job analysis, and outreach draft,
+with file names reduced to fixed fragments and safe identifiers, grouped
+under a labeled download section with an additional in-memory combined ZIP
+download. The preparation record itself is not rendered as a user-facing
+history (the course has no history UI); it stays readable through the
+storage layer with its provenance intact.
 `tests/test_streamlit_app.py` covers these surfaces through Streamlit's AppTest
 harness: import safety, dual-mode behavior, inputs, five-result and empty
-result behavior, content-safe errors, one-or-more selection, explicit
-generation and save boundaries, no-duplicate persistence on rerun, download
-availability and name safety, history wording and path absence, candidate input
+result behavior, content-safe errors, one-or-more selection, automatic
+persistence after generation with no-duplicate records on rerun, download
+availability and name safety including the combined ZIP, absence of the
+manual save and history surfaces, candidate input
 privacy, credential absence, accepted-seam usage, synthetic provenance, and the
 repository privacy boundary. Live USAJobs and Gemini behavior is mocked until
 independent integration acceptance, and no application, message, contact, or
@@ -345,6 +350,117 @@ statements are kept as the historical record of their time.
 
 These results demonstrate V1 functionality. They do not establish
 production readiness.
+
+## Dependency-Remediation Redeployment Evidence (STEPS 229-231)
+
+- Baseline audit (STEP 229, governing): 77 unique advisories in 9 locked
+  packages (9 CRITICAL, 33 HIGH, 31 MODERATE, 4 LOW), from the public
+  OSV PyPI archive.
+- Accepted candidate (STEP 230A builder; STEP 230.1 independent review,
+  ACCEPTED): manifest
+  a2d62951f6199e79402ba764091133a853748154e1752fca6daf317bf19f9e4f over
+  Dockerfile, pyproject.toml, uv.lock and tests/test_jd_analyst.py.
+  crewai/crewai-cli/crewai-core 1.15.49, streamlit 1.68.0, pillow 13.0.0,
+  mcp 1.30.0, uv 0.13.12, opentelemetry-api/sdk 1.45.3, filelock 4.3.2,
+  pyasn1 0.6.5, certifi 2026.11.20, oauthlib 4.0.1; chromadb removed
+  (absent from the lockfile; lancedb 0.42.1 and qdrant-client 1.14.3 are
+  crewai's own default replacements).
+- Independent re-audit (STEP 230.1, 2026-12-03 OSV snapshot): 77 -> 0
+  unique advisories across the production closure and dev group,
+  reproduced with an independently written matcher.
+- Gates: Ruff clean; 506 tests passed, 0 failed, 0 skipped (Windows
+  native, 1014 inherited warnings); compileall clean; real headless
+  browser regression against the remediated runtime with mocked
+  providers (four hint suppressions with positive/negative controls,
+  keyboard and multiline input, mode reset, vacancy presentation);
+  container starts offline, healthy and non-root.
+- Redeployment (STEP 231 builder): the verified image (OCI digest
+  sha256:dddfad4414574f65a506ac05afb9a998b1e3e5ddf6985fe4c7fe5e1d661cbd27)
+  was published privately as tag step231-a2d62951f619 and deployed by
+  immutable digest to revision crewai-job-search-00009-8s7 with IAP,
+  ingress, IAM, secret references and runtime settings preserved;
+  previous revisions remain available for rollback. Unauthenticated
+  requests still redirect to Google sign-in (HTTP 302).
+- Not established at this checkpoint: live compatibility of the upgraded
+  runtime (established later; see Final release state), production
+  readiness, and public-release readiness (blockers B1/B3 unchanged).
+
+## OS Base-Layer Remediation Candidate (STEP 232)
+
+The 18 already-published Debian fixes were taken up by a targeted
+Dockerfile correction: one signed-repository update pass (`apt-get
+update` plus `apt-get install --only-upgrade`) for exactly the six
+affected binary packages - passwd, login.defs, openssl, libssl3t64,
+openssl-provider-legacy, libzstd1 - upgraded in place to openssl
+3.5.10-1~deb13u1, libzstd1 1.5.7+dfsg-1+deb13u1 and shadow
+1:4.17.4-2+deb13u1 from Debian's trixie-security repository with
+signature verification preserved. The dpkg inventory is 87 -> 87
+packages: six upgrades, no additions, no removals, no distribution
+upgrade. The Python dependency closure and application source are
+unchanged (in-image pyproject.toml, uv.lock and streamlit_app.py hashes
+equal the accepted candidate). The source-mapped OSV re-audit of the
+corrected image reports 97 -> 79 unique Debian:13 advisories: all 18
+targeted advisories are no longer applicable; 46 record no fixed
+version and 33 record a fix Debian has not yet published for
+Debian 13. The corrected candidate is built and locally verified
+(non-root, offline healthy, unchanged runtime behavior) and awaits
+independent acceptance, publication and redeployment; it was not
+deployed at this checkpoint (it was deployed at STEP 233).
+
+## Final Refinement Evidence (STEPS 235-236)
+
+The authoritative course document (supplied by the human, 26,831 bytes,
+SHA-256 2c6fb2ae79341e229d472aa40d6dca16db96f561240b9bad2b5ffcb37f7482c9)
+was independently assessed (STEP 235) and structurally reconciled (STEP
+235.2). Findings applied by the STEP 236 builder change:
+
+- Course-required persistence restored: the orchestrator now writes
+  report.md and resume_agent_output.txt after Crew execution and invokes
+  the provided tracking helpers exactly as Task 12 specifies, using one
+  isolated per-session temporary directory (ephemeral; no durable cloud
+  storage; raw resume and bio inputs never stored).
+- Manual-save adaptation superseded: the Save Preparation Materials
+  button and the user-facing Application Preparation History interface
+  were removed. The course requires automatic post-crew logging, not a
+  manual control, and has no history UI. The multi-record CSV and its
+  provenance column remain (E-009/E-019 retained in storage).
+- Downloads grouped and extended: the four individual downloads are
+  presented under a labeled "Download preparation materials" section
+  with an additional "Download All Preparation Materials" in-memory ZIP.
+- Branding: the owner-supplied original WebP assets are present
+  unmodified under job_hunt_assistant/assets/branding/ as untracked
+  working-tree files (no commit, staging, or push has been made; private
+  GitHub synchronization remains a deferred gate); the header
+  renders the banner region only (in-memory crop 699x155 from the
+  699x354 source per the STEP 235.1 measurement) and the footer banner
+  carries three clickable, keyboard-focusable overlays to the verified
+  GitHub, LinkedIn, and Portfolio destinations.
+- Structural conformity: 100% of the mandatory course structure is
+  covered (STEP 235.2 matrix); the two MISSING runtime outputs were the
+  only defects and are corrected by this change.
+
+## Final Release State (STEPS 233-249)
+
+- OS remediation (STEP 232 candidate) was accepted (STEP 232.1), deployed
+  (STEP 233) and independently verified (STEP 233.1). The STEP 233 re-audit
+  recorded 79 remaining Debian:13 advisories, none with a published Debian
+  13 fix at that time, and 0 Python advisories.
+- The final refinement (STEP 236) was deployed (STEP 237) and its hosted
+  functional workflow was human-accepted.
+- The single-column layout (STEP 244) moved Execution Mode into the main
+  column and removed the sidebar.
+- Responsive branding (STEPS 247-247.1): both banners follow the content
+  width and the footer link overlays align with the artwork, verified by
+  painted-pixel measurement and independently accepted.
+- Deployment (STEPS 248-248.1): revision crewai-job-search-00014-tqp, 100%
+  traffic, IAP-protected; crewai-job-search-00013-5d4 retained for rollback.
+- Human hosted acceptance (STEP 249): 6 of 6 visual checks passed.
+- Live generation (owner-reported across hosted acceptance exercises): three
+  successful generations involving two distinct vacancies. The STEP 225
+  exercise (announcement 894538900) is the one documented in detail above.
+- Application engineering is accepted. Private GitHub synchronization,
+  public-release readiness (including blockers B1 and B3) and LinkedIn
+  publication are pending.
 
 ## Deferred Product Scope
 

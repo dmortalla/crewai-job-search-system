@@ -22,10 +22,14 @@ from job_hunt_assistant.agents.resume_cl_agent import (
 )
 from job_hunt_assistant.orchestrator import (
     HANDOFF_AUTHORITY,
+    REPORT_OUTPUT_FILENAME,
+    RESUME_OUTPUT_FILENAME,
     WorkflowError,
     build_job_search_crew,
+    persist_preparation,
     run_job_search,
 )
+from job_hunt_assistant.utils import tracking
 from job_hunt_assistant.utils.gemini import GeminiLangChainLLM
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -424,3 +428,109 @@ def test_cli_uses_same_workflow_and_returns_json_drafts(chat, monkeypatch, capsy
     result = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert result["jd_analysis"] == ANALYSIS
     assert result["outreach_message"] == MESSAGE
+
+
+def test_persist_preparation_writes_the_course_outputs(tmp_path: Path):
+    """One validated result produces all four course-required outputs."""
+    result = orchestrator.WorkflowResult(
+        ANALYSIS,
+        "Synthetic summary for the analyst role.",
+        "Synthetic cover letter for the analyst role.",
+        MESSAGE,
+        resume_agent_output=DRAFTS,
+    )
+    record = persist_preparation(
+        result,
+        "Synthetic Analyst Role",
+        "Synthetic Agency",
+        execution_mode=tracking.EXECUTION_MODE_DETERMINISTIC,
+        data_dir=tmp_path,
+    )
+    report = (tmp_path / REPORT_OUTPUT_FILENAME).read_text(encoding="utf-8")
+    assert report == ANALYSIS
+    raw = (tmp_path / RESUME_OUTPUT_FILENAME).read_text(encoding="utf-8")
+    assert raw == DRAFTS
+    letters = list((tmp_path / "cover_letters").glob("*.txt"))
+    assert len(letters) == 1
+    assert letters[0].read_text(encoding="utf-8") == result.cover_letter
+    records = tracking.read_application_history(data_dir=tmp_path)
+    assert len(records) == 1
+    assert records[0].job_title == "Synthetic Analyst Role"
+    assert records[0].agency == "Synthetic Agency"
+    assert records[0].cover_letter_artifact == letters[0].name
+    assert records[0].execution_mode == tracking.EXECUTION_MODE_DETERMINISTIC
+    assert record.status == tracking.PREPARATION_STATUS
+
+
+def test_persist_preparation_composes_marker_output_for_demo_results(
+    tmp_path: Path,
+):
+    """A result without a raw agent output still yields the marker file."""
+    result = orchestrator.WorkflowResult(
+        ANALYSIS, "Summary body.", "Letter body.", MESSAGE
+    )
+    persist_preparation(
+        result,
+        "Synthetic Analyst Role",
+        "Synthetic Agency",
+        execution_mode=tracking.EXECUTION_MODE_DETERMINISTIC,
+        data_dir=tmp_path,
+    )
+    raw = (tmp_path / RESUME_OUTPUT_FILENAME).read_text(encoding="utf-8")
+    assert raw.startswith(RESUME_MARKER)
+    assert COVER_LETTER_MARKER in raw
+    assert raw.endswith("Letter body.")
+
+
+def test_run_job_search_without_execution_mode_writes_nothing(
+    tmp_path: Path, chat
+):
+    """Omitting the execution mode keeps the caller in full control."""
+    result = run_job_search(**INPUTS, chat_model=chat)
+    assert list(tmp_path.iterdir()) == []
+    assert result.resume_agent_output == DRAFTS
+    assert list((REPO_ROOT / "job_hunt_assistant" / "data").rglob("*.txt")) == []
+
+
+def test_run_job_search_persists_automatically_when_requested(
+    tmp_path: Path, chat
+):
+    """The course-required persistence runs after full validation only."""
+    run_job_search(
+        **INPUTS,
+        chat_model=chat,
+        job_title="Synthetic Analyst Role",
+        execution_mode=tracking.EXECUTION_MODE_LIVE,
+        data_dir=tmp_path,
+    )
+    records = tracking.read_application_history(data_dir=tmp_path)
+    assert len(records) == 1
+    assert records[0].execution_mode == tracking.EXECUTION_MODE_LIVE
+    assert (tmp_path / REPORT_OUTPUT_FILENAME).exists()
+    assert (tmp_path / RESUME_OUTPUT_FILENAME).read_text(
+        encoding="utf-8"
+    ) == DRAFTS
+    assert len(list((tmp_path / "cover_letters").glob("*.txt"))) == 1
+
+
+def test_failed_run_is_never_recorded(
+    tmp_path: Path, chat, monkeypatch: pytest.MonkeyPatch
+):
+    """A run that fails before completion writes and records nothing."""
+    def _fail(self):
+        raise WorkflowError(
+            "Draft workflow failed at the 'Analyze job description' stage; "
+            "no complete result is available."
+        )
+
+    monkeypatch.setattr(orchestrator, "_execute_crew", _fail)
+    with pytest.raises(WorkflowError):
+        run_job_search(
+            **INPUTS,
+            chat_model=chat,
+            job_title="Never Recorded",
+            execution_mode=tracking.EXECUTION_MODE_LIVE,
+            data_dir=tmp_path,
+        )
+    assert list(tmp_path.iterdir()) == []
+    assert tracking.read_application_history(data_dir=tmp_path) == []

@@ -8,8 +8,11 @@ content.
 """
 
 import json
+import os
 import sys
+import uuid
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 from crewai import Crew, Process, Task
@@ -31,6 +34,7 @@ from job_hunt_assistant.agents.resume_cl_agent import (
     get_resume_cl_agent,
     parse_resume_cl_output,
 )
+from job_hunt_assistant.utils import tracking
 from job_hunt_assistant.utils.config import Configuration
 from job_hunt_assistant.utils.gemini import GeminiBoundaryError
 
@@ -59,6 +63,7 @@ class WorkflowResult:
     resume_summary: str = field(repr=False)
     cover_letter: str = field(repr=False)
     outreach_message: str = field(repr=False)
+    resume_agent_output: str = field(default="", repr=False)
 
 
 class _NoReplayStorage:
@@ -170,6 +175,115 @@ def build_job_search_crew(
     )
 
 
+REPORT_OUTPUT_FILENAME = "report.md"
+RESUME_OUTPUT_FILENAME = "resume_agent_output.txt"
+
+
+def _write_course_output(path: Path, text: str) -> None:
+    """Write one course-required output file atomically.
+
+    Args:
+        path: Fixed output file name inside the session data directory.
+        text: Generated document stored verbatim as UTF-8 text.
+
+    Returns:
+        None. An interrupted write leaves either the untouched previous file
+        or the complete new file.
+
+    Raises:
+        tracking.TrackingStorageError: The file could not be written safely.
+    """
+    temporary = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex[:8])
+    try:
+        with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(temporary, path)
+    except OSError:
+        raise tracking.TrackingStorageError(
+            f"The {path.name} output could not be written; check directory "
+            "permissions."
+        ) from tracking.TrackingError("Sanitized course output write failure.")
+    finally:
+        if temporary.exists():
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+
+
+def _marker_output(result: WorkflowResult) -> str:
+    """Compose the marker-delimited agent output for a stored result.
+
+    Args:
+        result: Validated workflow drafts.
+
+    Returns:
+        The original agent output when one was carried on the result, or a
+        marker-delimited composition of the parsed drafts for results that
+        were produced without a raw agent output (deterministic demo prose).
+    """
+    if result.resume_agent_output.strip():
+        return result.resume_agent_output
+    return (
+        f"<<RESUME_SUMMARY>>\n{result.resume_summary}\n"
+        f"<<COVER_LETTER>>\n{result.cover_letter}"
+    )
+
+
+def persist_preparation(
+    result: WorkflowResult,
+    job_title: str,
+    agency: str,
+    *,
+    execution_mode: str,
+    data_dir: Path | str | None = None,
+) -> tracking.ApplicationRecord:
+    """Record one successful preparation with the course-required outputs.
+
+    This restores the course's Task 12 shape: after the crew completes, the
+    job-analysis report is written to ``report.md``, the resume-agent output
+    is written to ``resume_agent_output.txt``, the full cover letter is
+    stored as a timestamped ``.txt`` artifact through the provided tracking
+    helper, and one application-preparation record is logged with the job
+    title, agency, and resume summary. It runs only for a fully validated
+    result, so a failed or incomplete run is never recorded, and it is
+    invoked automatically by the workflow - never behind a manual button.
+
+    Args:
+        result: Validated workflow drafts awaiting human review.
+        job_title: Job title the materials were prepared for.
+        agency: Hiring organization the materials were prepared for.
+        execution_mode: Provenance of the generated materials; exactly
+            ``deterministic`` or ``live``.
+        data_dir: Directory for the generated outputs. Defaults to the
+            course layout under job_hunt_assistant/data; the reviewer
+            application always supplies one isolated per-session directory.
+
+    Returns:
+        The stored preparation record.
+
+    Raises:
+        tracking.TrackingInputError: A supplied value is unusable. Values
+            are never echoed.
+        tracking.TrackingStorageError: An output or the record could not be
+            stored safely.
+    """
+    root = Path(data_dir) if data_dir is not None else tracking.DEFAULT_DATA_DIR
+    _write_course_output(root / REPORT_OUTPUT_FILENAME, result.jd_analysis)
+    _write_course_output(root / RESUME_OUTPUT_FILENAME, _marker_output(result))
+    artifact = tracking.save_cover_letter_file(
+        result.cover_letter, job_title=job_title, data_dir=root
+    )
+    return tracking.log_application(
+        job_title,
+        agency,
+        result.resume_summary,
+        cover_letter_artifact=artifact.filename,
+        execution_mode=execution_mode,
+        data_dir=root,
+    )
+
+
 def _failed_stage(crew: Crew) -> str:
     """Name the stage that produced no usable output, without echoing content.
 
@@ -234,6 +348,9 @@ def run_job_search(
     *,
     configuration: Configuration | None = None,
     chat_model: ChatGoogleGenerativeAI | None = None,
+    job_title: str = "",
+    execution_mode: str | None = None,
+    data_dir: Path | str | None = None,
 ) -> WorkflowResult:
     """Execute a fresh Crew and return four human-review drafts.
 
@@ -244,9 +361,15 @@ def run_job_search(
         agency_name: Untrusted agency context.
         configuration: Existing optional authentication configuration.
         chat_model: Optional fake model for offline execution.
+        job_title: Job title recorded with the automatic preparation record.
+        execution_mode: When provided (exactly ``deterministic`` or
+            ``live``), the course-required post-crew persistence runs
+            automatically into ``data_dir``; when omitted, no persistence
+            occurs and the caller keeps full control.
+        data_dir: Directory for the automatic course-required outputs.
 
     Returns:
-        Four untrusted drafts; no external action or persistence occurs.
+        Four untrusted drafts; no external action or submission occurs.
 
     Raises:
         ValueError: Required source text is invalid.
@@ -255,6 +378,8 @@ def run_job_search(
             value-free and no private exception context is chained.
         WorkflowError: Execution or accepted validation failed. The message
             names the failing stage without echoing source or model content.
+        tracking.TrackingError: Automatic persistence was requested and
+            failed; the drafts were fully generated and validated.
     """
     crew = build_job_search_crew(
         job_description,
@@ -293,7 +418,22 @@ def run_job_search(
     if message_failure is not None:
         raise WorkflowError(f"Outreach message was rejected: {message_failure}")
 
-    return WorkflowResult(analysis.output.raw, summary, letter, outreach)
+    result = WorkflowResult(
+        analysis.output.raw,
+        summary,
+        letter,
+        outreach,
+        resume_agent_output=drafts.output.raw,
+    )
+    if execution_mode is not None:
+        persist_preparation(
+            result,
+            job_title,
+            agency_name,
+            execution_mode=execution_mode,
+            data_dir=data_dir,
+        )
+    return result
 
 
 def main() -> int:

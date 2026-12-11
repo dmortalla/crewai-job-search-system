@@ -45,7 +45,7 @@ def assert_safe(error):
 
 
 def test_installed_versions_and_real_agent_contract(chat):
-    assert version("crewai") == "1.15.27"
+    assert version("crewai") == "1.15.49"
     assert version("langchain-google-genai") == "4.4.1"
     agent = get_jd_analyst_agent(chat_model=chat)
     assert isinstance(agent, Agent)

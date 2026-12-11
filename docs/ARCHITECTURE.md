@@ -16,16 +16,30 @@ Job analysis -> Resume/Cover Letter Agent -> grounded application materials
 
 Job analysis + application materials -> Messaging Agent -> outreach draft
 
-Generated materials -> human review -> downloads and application history
+Generated materials -> human review -> downloads (+ the course-required
+automatic session-local outputs)
 
 ## Component Boundaries
 
 - streamlit_app.py owns presentation, selection, downloads, and guidance.
+  The page is a single column with no sidebar; the execution-mode choice is
+  in the main content. Each preparation material downloads individually, and
+  all four also download together as one in-memory ZIP.
 - orchestrator.py owns CrewAI workflow composition and execution.
 - agents/ owns the three specialized agents and their tasks.
+- assets/branding/ owns the owner's original WebP banner artwork; the
+  header is cropped in memory at presentation time and the footer is
+  embedded verbatim, so neither file is rewritten by the application.
+  Both banners follow the content width. Their image style sets
+  `object-fit: contain`, because Streamlit's default `scale-down` stops the
+  artwork at its intrinsic size. The footer's link overlays are positioned
+  by percentage over the artwork.
 - utils/usajobs_api.py owns USAJobs retrieval and response validation.
 - utils/config.py owns environment and configuration validation.
-- utils/tracking.py owns application-preparation history and artifacts.
+- utils/tracking.py owns the application-preparation log and the
+  cover-letter artifact helpers; orchestrator.py invokes them after a
+  successful Crew execution (course Task 12), writing the outputs into
+  one isolated per-session temporary directory.
 - utils/windows_credentials.py owns one local Windows Credential Manager read.
 - launch_windows.py owns the local Windows launch boundary for the developer.
 
